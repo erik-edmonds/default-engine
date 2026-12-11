@@ -33,8 +33,7 @@ const HOVER_LAMBDA = 7
 
 /** Where the ring sits above the deck. Flat on the pier reads as resting ON
  *  it, which is the point -- but exactly coplanar z-fights with the boards, so
- *  it floats by a hair. Kept even though depthTest is off below, so the ring
- *  sorts above the deck rather than fighting it if that ever changes. */
+ *  it floats by a hair. */
 const RING_LIFT = 0.04
 
 /** The beacon says "click me" WITHOUT SAYING ANYTHING.
@@ -134,16 +133,13 @@ export function BeaconLure({ position, scale }: { position: [number, number, num
         color={OPTICS_WAVE_COLOR}
         transparent
         opacity={0}
-        // depthTest OFF, matching CameraHotspot's rings exactly.
-        //
-        // It was on at first, on the theory that a ring lying on the boards
-        // should be occluded by what stands in front of it. Rendered, that
-        // theory was simply wrong: the pedestal's own mesh and the deck swallow
-        // it completely and the ring never appears at all. At this opacity it
-        // reads as light thrown across the surface rather than as a decal
-        // floating over it, which is what the hotspot markers already do a few
-        // metres away.
-        depthTest={false}
+        // Hidden by whatever stands in front of it, like anything else on the
+        // pier. Left to the plain depth test, though, the deck and the pedestal
+        // swallow it whole, since it lies among them -- so it is pulled toward
+        // the lens by about the thickness of the pier first.
+        polygonOffset
+        polygonOffsetFactor={0}
+        polygonOffsetUnits={-20000}
         depthWrite={false}
         toneMapped={false}
         side={THREE.DoubleSide}

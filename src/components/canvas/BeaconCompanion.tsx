@@ -9,8 +9,6 @@ import { Beacon } from "@/components/models/Beacon"
 import {
   OPTICS_CAMERA_AT,
   OPTICS_COMPANION_DISTANCE,
-  OPTICS_COMPANION_DROP,
-  OPTICS_COMPANION_SCALE,
   OPTICS_SETTLE_LAMBDA,
   OPTICS_WAKE_PATH,
   OPTICS_WAKE_SECONDS,
@@ -18,6 +16,7 @@ import {
 } from "@/config/optics"
 import { opticsPhaseAt, opticsRun } from "@/helpers/optics"
 import { frameHalfHeight } from "@/helpers/skyFrame"
+import { companionDrop, companionScale } from "@/helpers/stage"
 import { xrArmed, xrPriority } from "@/helpers/xr"
 
 /** Hand the beacon's live world position to whoever needs it -- right now
@@ -159,7 +158,8 @@ export function BeaconCompanion({ position, scale, route, onActivate }: BeaconCo
     // refreshes when it renders and is therefore a frame old at this point --
     // half a unit at the pull-back's peak speed.
     CAMERA.compose(camera.position, camera.quaternion, ONE)
-    const drop = frameHalfHeight(OPTICS_COMPANION_DISTANCE) * OPTICS_COMPANION_DROP
+    const drop = frameHalfHeight(OPTICS_COMPANION_DISTANCE) * companionDrop()
+    const size = companionScale()
     ANCHOR.set(0, -drop, -OPTICS_COMPANION_DISTANCE)
 
     if (phase === "waking") {
@@ -218,7 +218,7 @@ export function BeaconCompanion({ position, scale, route, onActivate }: BeaconCo
       // A swell as it comes alive, collapsing onto the companion size on the
       // same curve, so size and place arrive together.
       node.scale.setScalar(
-        THREE.MathUtils.lerp(scale * (1 + 0.18 * Math.sin(p * Math.PI)), OPTICS_COMPANION_SCALE, landing),
+        THREE.MathUtils.lerp(scale * (1 + 0.18 * Math.sin(p * Math.PI)), size, landing),
       )
       publish(node)
       return
@@ -248,7 +248,7 @@ export function BeaconCompanion({ position, scale, route, onActivate }: BeaconCo
     node.quaternion.slerp(camera.quaternion, 1 - Math.exp(-OPTICS_SETTLE_LAMBDA * delta))
 
     node.scale.setScalar(
-      THREE.MathUtils.damp(node.scale.x, OPTICS_COMPANION_SCALE, OPTICS_SETTLE_LAMBDA, delta),
+      THREE.MathUtils.damp(node.scale.x, size, OPTICS_SETTLE_LAMBDA, delta),
     )
     publish(node)
   },

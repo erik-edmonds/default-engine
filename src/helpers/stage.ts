@@ -1,6 +1,13 @@
 import { STAGE_DIM } from "@/config/contact"
-import { OPTICS_DIM } from "@/config/optics"
+import {
+  OPTICS_COMPANION_CONTACT,
+  OPTICS_COMPANION_CONTACT_TALL,
+  OPTICS_COMPANION_DROP,
+  OPTICS_COMPANION_SCALE,
+  OPTICS_DIM,
+} from "@/config/optics"
 import { opticsRun } from "@/helpers/optics"
+import { skyFrame } from "@/helpers/skyFrame"
 
 /** The house lights going down at Contact.
  *
@@ -23,3 +30,8 @@ export const skyShare = () => litShare() * (1 - stageRun.dim * 0.75)
  *  disc, the aurora, haze, highlights on the water. These go right out. A
  *  fortieth of something that bright is still a wash. */
 export const glowShare = () => (1 - opticsRun.dim) * (1 - stageRun.dim)
+
+/** Where the parked beacon sits, and how big, which Contact changes. */
+const contactSpot = () => (skyFrame.portrait ? OPTICS_COMPANION_CONTACT_TALL : OPTICS_COMPANION_CONTACT)
+export const companionDrop = () => OPTICS_COMPANION_DROP + (contactSpot().drop - OPTICS_COMPANION_DROP) * stageRun.dim
+export const companionScale = () => OPTICS_COMPANION_SCALE * (1 + (contactSpot().size - 1) * stageRun.dim)

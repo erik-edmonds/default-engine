@@ -1,7 +1,8 @@
-import { Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { ISLAND_ROTATION_Y } from "@/config/positions"
 import * as THREE from "three"
 import { Bvh } from "@react-three/drei"
+import { StillLoading } from "@/helpers/warmup"
 import { registerCursorSurface } from "@/helpers/cursor"
 
 import { Clouds } from "@/components/canvas/Sky"
@@ -16,7 +17,6 @@ import { Gull } from "@/components/models/Gull"
 import { SeagullFlock } from "@/components/canvas/SeagullFlock"
 import { Thunder } from "@/components/canvas/Thunder"
 import { RainController } from "@/components/canvas/RainController"
-import { PaperSky } from "@/components/canvas/PaperSky"
 import { skyWorldMounted } from "@/helpers/StateProvider"
 import { useAtomValue } from "jotai"
 import { Sign } from "@/components/models/Sign"
@@ -26,6 +26,9 @@ import { toggleLensPanel } from "@/helpers/lensPanel"
 import { OpticsPulse } from "@/components/canvas/OpticsPulse"
 import { DetectionBrackets } from "@/components/canvas/DetectionBrackets"
 import { ContactHologram } from "@/components/canvas/ContactHologram"
+
+/** Parked with the journey, so not downloaded until something flies it. */
+const PaperSky = lazy(() => import("@/components/canvas/PaperSky").then((m) => ({ default: m.PaperSky })))
 
 /** Module scope, so the identity is stable for the session. The beacon
  *  re-registers its magnetic target whenever this changes, and an inline arrow
@@ -221,9 +224,9 @@ export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: Reac
             />
 
             {/* How you reach Erik, on the moon island where portal 02 stood.
-                Its own Suspense because its labels load a font, and the
-                island should not wait on that. */}
-            <Suspense fallback={null}>
+                Its own Suspense because its labels load a font. The loading
+                screen does wait for it -- see StillLoading. */}
+            <Suspense fallback={<StillLoading />}>
                 <ContactHologram />
             </Suspense>
 
@@ -238,7 +241,7 @@ export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: Reac
                 whole world mounts with the journey and unmounts with it, so
                 the island's own Clouds and its cloud-placement constants are
                 untouched. See components/canvas/PaperSky.tsx. */}
-            <PaperSky active={inSky} />
+            {inSky && <Suspense fallback={null}><PaperSky active /></Suspense>}
             <Bvh firstHitOnly>
                 {/* Named so the scene graph says which subtree is the solid
                     world. The journey path's clearance check needs to measure

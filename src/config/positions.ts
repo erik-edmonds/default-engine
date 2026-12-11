@@ -62,9 +62,10 @@ export const LEFT_TREE_VIEWPOINT_POSITION = new THREE.Vector3(-28.45267353619551
 export const LEFT_TREE_VIEWPOINT_ROTATION = new THREE.Euler(3.012590123791438, -1.124359065891715, 3.025113379716042)
 
 // Aimed at the contact hologram (config/contact.ts): looking down on the
-// carving of its stone, with the icon at eye level and the main island behind it.
+// carving of its stone, with the icon at eye level and the main island behind it,
+// and room under the links for the beacon to park.
 export const MOON_ISLAND_VIEWPOINT_POSITION = new THREE.Vector3(16.82, 6.03, -24.16)
-export const MOON_ISLAND_VIEWPOINT_ROTATION = new THREE.Euler(-2.702733354626287, 0.5995976228801286, 2.882658716272907)
+export const MOON_ISLAND_VIEWPOINT_ROTATION = new THREE.Euler(-2.7314649146293997, 0.6056620474030979, 2.898944916235347)
 
 /** The rings you click, resting on the terrain itself. Rotated with the
  *  island, heights unchanged -- each one is still on the rock it was measured

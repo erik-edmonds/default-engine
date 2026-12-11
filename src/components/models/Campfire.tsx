@@ -48,6 +48,10 @@ export function Campfire(props: ThreeElements['group']) {
                   name="Object_9"
                   castShadow
                   receiveShadow
+                  // The inner flame, under the outer one. It used to be marked as
+                  // glass, which three draws first of all -- and draws the rest
+                  // of the scene twice to do it.
+                  renderOrder={-1}
                   geometry={nodes.Object_9.geometry}
                   material={materials.Fire1}
                 />

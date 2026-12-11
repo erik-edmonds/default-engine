@@ -7,6 +7,8 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // Override default ignores of eslint-config-next.
   globalIgnores([
+    // Google's model decoder, served as it comes.
+    "public/draco/**",
     // Default ignores of eslint-config-next:
     ".next/**",
     // Any verification build too -- see distDir in next.config.ts. Without

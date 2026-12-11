@@ -1,16 +1,15 @@
 "use client";
 
 import * as THREE from "three";
+import "@/helpers/darkLights";
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import { Canvas } from "@react-three/fiber";
-import { PerformanceMonitor, Preload, useProgress } from '@react-three/drei'
+import { useProgress } from '@react-three/drei'
 import { budgetPortalTargets } from '@/helpers/usePortalTargetBudget'
 import { skyScroll, resetSkyScroll } from '@/helpers/skyScroll'
 import { useSkyLenis, SKY_SCROLL_SCREENS } from '@/helpers/useSkyLenis'
-import { Bloom, EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
-import { ToneMappingMode } from "postprocessing";
 import { useAppState, raining, clicked, pointer, inSkyJourney, goHomeRequest, musicEnabled, titleScreenActive, sfxEnabled, portalExitRequest, portalEnterRequest , skySequenceStarted} from "@/helpers/StateProvider";
 import { useSfx } from "@/helpers/useSfx";
 import SoundToggle from "@/components/layout/SoundToggle";
@@ -21,7 +20,10 @@ import { OpticsCamera } from "@/components/canvas/OpticsCamera";
 import { opticsHoldsInput, opticsPhase } from "@/helpers/optics";
 import { AvatarController, type AvatarControllerHandle } from "@/components/canvas/AvatarController";
 import { Environment } from "@/components/canvas/Environment";
-import { SunFlare } from "@/components/canvas/SunFlare";
+import { BLOOM_INTENSITY, bloomRun, PostEffects } from "@/components/canvas/PostEffects";
+import { QualityWatch, SceneWarmup, ShadowCasters } from "@/components/canvas/SceneWarmup";
+import { portalFillsFrame } from "@/helpers/portalLive";
+import { initQuality, useMaxDpr, useQuality } from "@/helpers/quality";
 import { useTimeOfDayCycle } from "@/helpers/useTimeOfDayCycle";
 import { timeOfDay } from "@/helpers/timeOfDay";
 import { PRESETS } from "@/components/canvas/environmentPresets";
@@ -90,22 +92,6 @@ import { useProgress as useAchievementProgress } from "@/helpers/achievements";
 // CameraController), and the corridor's geometry is derived from THAT.
 import { ISLAND_FOV_Y } from "@/config/paperSky";
 
-/** N8AO's intensity while the paper world is up.
- *
- *  NOT zero, and the difference is the black spots. n8ao's composite shader
- *  ends with `float finalAo = pow(texel.r, intensity)` (n8ao/dist/N8AO.js:671),
- *  and pow(0.0, 0.0) is explicitly UNDEFINED in the GLSL ES spec. Drivers
- *  typically evaluate pow as exp2(y * log2(x)), so x=0 gives log2(0) = -inf,
- *  0 * -inf = NaN, and every fully-occluded pixel comes out NaN. <Bloom
- *  mipmapBlur levels={7}> then averages that NaN across seven mip levels and
- *  AgX clamps the result to black -- which is how a handful of bad pixels
- *  becomes the big soft black blobs that flicker in and out. Undefined
- *  behaviour is per-driver, which is why it looked intermittent.
- *
- *  Small enough to be invisible (pow(x, 1e-3) is within 0.7% of 1 for any x
- *  above 0.001), large enough to be defined. */
-const AO_OFF = 0.001
-
 /** The camera's depth range.
  *
  *  Left at r3f's defaults (0.1 / 1000) this is a 10,000:1 ratio, and N8AO
@@ -131,8 +117,6 @@ import { MinimapMarker } from "@/components/canvas/MinimapRenderer";
 // Debug
 
 const STAMP_DURATION_MS = 420;
-// Where the bloom lands once the arrival has ramped it up from 0.
-const BLOOM_INTENSITY = 0.85;
 /** How long the ring labels stay up when the markers first appear. Long enough
  *  to read four short words, short enough not to become permanent chrome. */
 const LABEL_INTRO_MS = 3500;
@@ -294,7 +278,16 @@ export default function IslandExperience() {
   // this component does).
   const { from: dayFrom, phase: day, transitionSeconds, skipAhead, resetTo, currentPhase } = useTimeOfDayCycle("day");
   const progress = useProgress((state) => state.progress);
-  const sceneReady = progress >= 100;
+  /** The scene has been compiled and drawn behind the loading screen -- see
+   *  SceneWarmup. Enter waits for it, because what Enter reveals is only smooth
+   *  if this has finished. */
+  const [warm, setWarm] = useState(false);
+  const onWarm = useCallback(() => setWarm(true), []);
+  const sceneReady = warm && progress >= 100;
+  const { level: qualityLevel, preset: quality } = useQuality();
+  const maxDpr = useMaxDpr(quality);
+  // A portal is drawing the screen, so nothing needs to happen to the island.
+  const portalFills = useAtomValue(portalFillsFrame);
   // drei tracks every asset that failed to load and nothing was reading it, so
   // a 404'd model was indistinguishable from one still downloading -- the
   // loader simply sat there. These are the URLs that will never arrive.
@@ -307,6 +300,12 @@ export default function IslandExperience() {
    *  93.8MB target escaped that way). */
   const onCanvasCreated = useCallback((state: Parameters<typeof watchContext>[0]) => {
     budgetPortalTargets(state.gl)
+    initQuality(state.gl.getContext())
+    // Reading a program's link log back blocks until the driver has finished
+    // linking it, which turns a background compile into a frozen page: two
+    // seconds of it here, over a hundred and forty programs. Development keeps
+    // the log, since it is the only thing that names a broken shader.
+    state.gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production"
     watchContext(state)
     // Where XrButton can reach it. It has to call requestSession
     // synchronously inside its click to keep the user activation, and it is
@@ -346,22 +345,7 @@ export default function IslandExperience() {
   const [labelsIntro, setLabelsIntro] = useState(false);
   /** Neither prop publishes a "used it" signal of its own, and hasInteracted
    *  is set by every hotspot flight, so it cannot stand in for these. */
-  // Upper bound on device pixel ratio, walked by PerformanceMonitor below.
-  const [dprCeiling, setDprCeiling] = useState(2);
-  /** Set once the ceiling has reached its floor, or the monitor has given up.
-   *  Every change of it reallocates the scene's render targets, so the point
-   *  is to stop changing it -- see the note on PerformanceMonitor. */
-  const dprPinned = useRef(false);
-  // Flips on the click, before burst() has even started -- `started` is 420ms
-  // later. Only <Bloom> uses it, so its shader compile is paid while the black
-  // plate still covers the screen instead of on a bare frame.
-  const [entering, setEntering] = useState(false);
   const loadingScreenRef = useRef<LoadingScreenHandle>(null);
-  // The Bloom effect instance, ramped by gsap rather than by React state --
-  // driving intensity through state would re-render this component and the
-  // whole canvas tree every frame across the one second where smoothness
-  // matters most.
-  const bloomRef = useRef<{ intensity: number } | null>(null);
   // Re-entrancy guard for handleEnter: set synchronously before any await,
   // so a second click during burst() can't fire a second burst.
   const startingRef = useRef(false);
@@ -564,7 +548,6 @@ export default function IslandExperience() {
     // iPhone, which has no Fullscreen API for ordinary elements -- that is
     // what the scroll spacer below is for.
     requestSceneFullscreen();
-    setEntering(true);
     // A real user gesture -- flips sound on here (not before) so every
     // gated Howl (SoundToggle's waves.mp3, Speaker's music.mp3, Sky.tsx's
     // rain.mp3) can start playing with no autoplay restriction to work
@@ -595,14 +578,15 @@ export default function IslandExperience() {
     // Held so it can be killed: unmounting during the 1.6s ramp otherwise
     // leaves a tween writing .intensity onto a disposed postprocessing effect.
     let bloomTween: gsap.core.Tween | null = null;
-    if (bloomRef.current) {
-      bloomTween = gsap.to(bloomRef.current, { intensity: BLOOM_INTENSITY, duration: tweenDuration(1.6), ease: "power2.out" });
+    bloomRun.arrived = true;
+    if (bloomRun.effect) {
+      bloomTween = gsap.to(bloomRun.effect, { intensity: BLOOM_INTENSITY, duration: tweenDuration(1.6), ease: "power2.out" });
     }
     const timeline = gsap.timeline();
     timeline.call(() => setRevealStage(1), undefined, tweenDuration(0.5));
     timeline.call(() => setRevealStage(2), undefined, tweenDuration(0.9));
     timeline.call(() => setRevealStage(3), undefined, tweenDuration(1.4));
-    return () => { timeline.kill(); bloomTween?.kill(); };
+    return () => { timeline.kill(); bloomTween?.kill(); bloomRun.arrived = false; };
   }, [started]);
 
   // PREFETCH WHAT THE PORTALS ACTUALLY OPEN, read from the one table that
@@ -1499,158 +1483,21 @@ export default function IslandExperience() {
             setDragged(true)
           }}
           onPointerUp={() => setDragged(false)}
-          dpr={[1, dprCeiling]} style={{ width: "100%", height: "100dvh" }}>
-          {/* ONE writer for dpr, deliberately.
-
-              This used to be two: PerformanceMonitor walking `dprCeiling` (React
-              state, feeding the `dpr` prop above) AND <AdaptiveDpr>, which calls
-              setDpr itself off its own reading of the same frame times. Two
-              independent controllers reacting to one signal oscillate, and every
-              oscillation is not free: a dpr change resizes the composer's
-              buffers, N8AO's chain, Bloom's seven mip levels and all of the
-              portals' render targets. On a machine already running slowly
-              PerformanceMonitor's onDecline fires about every 2.5s, so the
-              scene was reallocating most of its GPU memory on a loop -- which
-              is its own source of dropped and half-drawn frames.
-
-              PerformanceMonitor is the one kept: it is explicit, bounded to
-              [1, 2], and steps rather than scales.
-
-              AND IT ONLY EVER RATCHETS DOWN, in halves, and then stops.
-              Measured under a 20x CPU throttle -- which is the only way to
-              see this at all, since it cannot happen on a machine that holds
-              60fps -- the old form stepped the ratio NINE times in one pass
-              through the journey, 1.75 -> 1.5 -> 1.25 -> 1, and every step
-              disposed and immediately recreated thirty render targets:
-              134 textures -> 104 -> 134, on a frame costing 71 to 177ms
-              against a 50ms median.
-
-              That is a loop that feeds itself. Dropped frames make it lower
-              the ratio; lowering the ratio reallocates the composer's
-              buffers, N8AO's chain, Bloom's mip levels and every portal
-              target, which drops more frames; so it lowers it again. The
-              thing meant to rescue a slow machine was a steady source of
-              180ms stalls on one -- "on the last slide it does some weird
-              jittering", which is where the scene is heaviest and so where
-              this trips first.
-
-              Three changes, all aimed at paying the cost as few times as
-              possible rather than at adapting well:
-
-                onIncline does nothing. Climbing back up costs exactly the
-                same reallocation, and on a borderline machine it buys a
-                moment of sharpness and then falls straight back down. One
-                permanent step of softness beats a stall every few seconds.
-
-                Halves, not quarters: at most two steps from 2 to 1.
-
-                flipflops/onFallback stops the monitor adapting again. It
-                pins whatever ceiling has been reached rather than dropping
-                to 1: drei counts a flipflop whenever the trend reverses,
-                callbacks or not, so a machine that merely hovers near the
-                threshold would otherwise be forced to the lowest quality
-                for the rest of the session by two wobbles during the load. */}
-          {/* UNMOUNTED for a session, and it is the only thing that is.
-              A 120Hz headset session ratchets drei's internal `refreshrate`
-              up, which flips the DESKTOP decline threshold from 40fps to 60 --
-              for the rest of the page's life, because its api object is
-              useState and unmounting is the only way to clear it. `idle`
-              rather than `!armed`: the frame that ends a session is the most
-              expensive one the page ever renders, so XR_SETTLE_MS of
-              `settling` keeps that spike out of the monitor's first sample. */}
-          {xrPhaseValue === "idle" && <PerformanceMonitor
-            flipflops={2}
-            onFallback={() => {
-              dprPinned.current = true
-            }}
-            onDecline={() => {
-              if (dprPinned.current) return
-              setDprCeiling((d) => {
-                const next = Math.max(1, +(d - 0.5).toFixed(2))
-                if (next <= 1) dprPinned.current = true
-                return next
-              })
-            }}
-          />}
-          {/* DISABLED, NOT UNMOUNTED, while VR is armed.
-              `enabled={false}` makes postprocessing subscribe its frame
-              callback at priority 0 instead of 1 (`useFrame(fn, enabled ?
-              renderPriority : 0)` in its source) -- which is exactly what is
-              needed, because fiber COUNTS prioritised subscribers and will
-              not auto-render while any exist. Unmounting would also reach
-              zero, but it rebuilds the whole pass chain on the way back, and
-              this scene has already been burned once by that -- see the N8AO
-              note just below. It also restores gl.toneMapping on unmount,
-              which is a grade change in the middle of a transition.
-
-              The composer stays mounted, so its NoToneMapping pin stays in
-              force -- XrTransition step 4 is what puts AgX back on the
-              renderer for the session. */}
-          {/* multisampling IS the scene's antialiasing, and it is stated here
-              rather than left to the library default because it spent a long
-              time silently being zero.
-
-              @react-three/postprocessing defaults this to 8 and the scene
-              never drew with it: helpers/usePortalTargetBudget.ts patches
-              setRenderTarget to strip MSAA off drei's portal FBOs, and its
-              predicate also matched the composer's own input buffer -- N8AO
-              forces a depthTexture onto it, which was the discriminator. So
-              the island rendered with no AA of any kind, and the blur that
-              was reported as "the scene looks blurry" was partly this and
-              partly the dpr ratchet. The predicate is fixed; writing the
-              number here means the next person can see what it is without
-              knowing any of that. */}
-          <EffectComposer enabled={!xrArmedValue} multisampling={8}>
-            {/* Turned DOWN in the paper world, not unmounted. Ambient occlusion
-                is exactly what a cutout must not have -- it puts contact shading
-                into the gaps between flat shapes and turns a sheet of paper back
-                into an object -- but mounting and unmounting a child of
-                <EffectComposer> rebuilds its whole pass chain mid-session, and
-                the frame that came back after it did was the island's sky with
-                the entire paper world missing from it, while the scene graph
-                said every prop was present and visible. Turning it down costs
-                one uniform and leaves the chain alone.
-
-                Down, though -- NOT to zero. See AO_OFF. */}
-            <N8AO halfRes aoRadius={1.2} intensity={isInSkyJourneyValue ? AO_OFF : 1.2} distanceFalloff={1} quality={isCoarsePointer ? "performance" : "medium"} />
-            {/* Before Bloom, so the flare's hot core blooms like any other
-                highlight rather than sitting flat on top of the image. */}
-            <SunFlare />
-            {/* Held back until Enter is clicked, so the world visibly "lights up"
-                as you enter rather than looking fully lit under the loading screen.
-                luminanceThreshold was 1 -- "strictly brighter than white" -- so
-                with the composer running a HalfFloat buffer essentially nothing
-                ever cleared it. 0.9 catches the sun/moon disc, the water's
-                specular dapples, the campfire core and the hottest key-facing
-                sand, and nothing else. The 0.3 smoothing is a soft knee so
-                pixels crossing the threshold as the sun travels its arc fade in
-                instead of popping (the default 0.03 is knife-edged).
-                mipmapBlur was explicitly false, which forces postprocessing's
-                deprecated half-resolution Kawase path -- true is both wider and
-                cheaper. */}
-            {/* A CALLBACK ref, not an object ref. <Bloom> is a plain function
-                component whose wrapper memoises on `JSON.stringify(props)`, and
-                in React 19 `ref` arrives as an ordinary prop -- so an object ref
-                gets stringified the moment it holds the effect, whose
-                parent/children cycle throws and takes the whole canvas down.
-                JSON.stringify drops function values, so a callback is safe. */}
-            {entering ? <Bloom ref={(effect: unknown) => { bloomRef.current = effect as { intensity: number } | null }} mipmapBlur luminanceThreshold={0.9} luminanceSmoothing={0.3} intensity={0} radius={0.7} levels={7} /> : <></>}
-            {/* Last, and the single biggest change to how this scene reads.
-                <EffectComposer> pins renderer.toneMapping to NoToneMapping
-                while it's mounted, and nothing was putting a curve back -- so
-                every linear value above 1 clipped flat to white (the lake
-                glare, day's brightest sand losing all texture). AgX rolls
-                highlights off filmically instead. Outside the `started` gate
-                so the curve exists on frame one. */}
-            {/* The film grain that used to sit here is GONE, not disabled.
-                It was an OVERLAY <Noise> pass driven by <SkyGrain> off the
-                altitude ramp, added when the sky wanted "an old time grainy
-                texture of homemade films", and taken out on the plain note
-                that it is not wanted. Removed rather than held at zero: a
-                full-screen pass costs its fill every frame whatever its
-                opacity, and this scene is already fill-bound. */}
-            <ToneMapping mode={ToneMappingMode.AGX} />
-          </EffectComposer>
+          dpr={[1, maxDpr]} style={{ width: "100%", height: "100dvh" }}>
+          {/* Everything about how hard this scene works the GPU is the quality
+              level's to decide: config/quality.ts has the table, and this is the
+              only thing that writes the resolution above. */}
+          {/* UNMOUNTED for a session: a headset's frame rate says nothing about
+              the desktop's. `idle` rather than `!armed`, because the frame that
+              ends a session is the most expensive one the page ever renders. */}
+          {started && xrPhaseValue === "idle" && <QualityWatch />}
+          <ShadowCasters minRadius={quality.minCaster} />
+          <PostEffects
+            enabled={!xrArmedValue && !portalFills}
+            level={qualityLevel}
+            isCoarsePointer={isCoarsePointer}
+            inSky={isInSkyJourneyValue}
+          />
           <color attach="background" args={["#0a0a0a"]} />
           {islandMounted && <Suspense fallback={null}>
             <Environment from={dayFrom} target={day} transitionSeconds={transitionSeconds} />
@@ -1685,13 +1532,16 @@ export default function IslandExperience() {
                   depthTest={false} at renderOrder 998-1000, so during a sweep
                   they would sit on top of the detection brackets rather than
                   behind them. They come back the moment the sweep clears. */}
-              {sceneReady && revealStage >= 3 && !isCoarsePointer && !openPortal && opticsPhaseValue !== "scanning" && <>
+              {/* A boundary of their own, like everything that mounts after the
+                  loading screen has gone. Without one, whatever they wait for
+                  hides the whole island until it arrives. */}
+              {sceneReady && revealStage >= 3 && !isCoarsePointer && !openPortal && opticsPhaseValue !== "scanning" && <Suspense fallback={null}>
                 {/* <group visible={!motion}><NavTotems onUp={() => { setMotion(true); handleUpClick(); }} onDown={() => { setMotion(true); handleDownClick(); }} /></group> */}
                 <CameraHotspot label={HOTSPOT_LABELS["upper"]} labelsIntro={labelsIntro} position={UPPER_ISLAND_HOTSPOT_POSITION} onClick={handleUpperIslandHotspotClick} hidden={isHotspotHidden("upper")} viewpoint={HOTSPOT_VIEWPOINTS["upper"].position} pendingOffscreen={isHotspotPendingOffscreen("upper")} onOffscreen={() => handleHotspotOffscreen("upper")} />
                 <CameraHotspot label={HOTSPOT_LABELS["left-tree"]} labelsIntro={labelsIntro} position={LEFT_TREE_HOTSPOT_POSITION} onClick={handleLeftTreeHotspotClick} hidden={isHotspotHidden("left-tree")} viewpoint={HOTSPOT_VIEWPOINTS["left-tree"].position} pendingOffscreen={isHotspotPendingOffscreen("left-tree")} onOffscreen={() => handleHotspotOffscreen("left-tree")} />
                 <CameraHotspot label={HOTSPOT_LABELS["moon-island"]} labelsIntro={labelsIntro} position={MOON_ISLAND_HOTSPOT_POSITION} onClick={handleMoonIslandHotspotClick} hidden={isHotspotHidden("moon-island")} viewpoint={HOTSPOT_VIEWPOINTS["moon-island"].position} pendingOffscreen={isHotspotPendingOffscreen("moon-island")} onOffscreen={() => handleHotspotOffscreen("moon-island")} />
                 <CameraHotspot label={HOTSPOT_LABELS["home"]} labelsIntro={labelsIntro} position={HOME_HOTSPOT_POSITION} onClick={handleHomeHotspotClick} hidden={isHotspotHidden("home")} viewpoint={HOTSPOT_VIEWPOINTS["home"].position} pendingOffscreen={isHotspotPendingOffscreen("home")} onOffscreen={() => handleHotspotOffscreen("home")} />
-              </>}
+              </Suspense>}
               {/* Outside the ring-marker gate above: the portals are real
                   objects standing in the world, not overlay markers, so they
                   stay put on touch devices too (where the joystick, not the
@@ -1804,7 +1654,7 @@ export default function IslandExperience() {
                 Its sibling used to be MinimapRenderer, which photographed the
                 island into a 512-square texture. The map renders itself now. */}
             {!isCoarsePointer && !skySequenceValue && <MinimapMarker />}
-            <Preload all />
+            <SceneWarmup onReady={onWarm} />
           </Suspense>}
           {/* Outside the island's Suspense on purpose: the transition has to
               be able to run whether or not the scene's assets have landed,
@@ -1885,7 +1735,7 @@ export default function IslandExperience() {
             LoadingScreen.tsx for why. Unmounted (not just hidden) once
             `started` flips, so its animation loop actually stops. */}
         {!started && (
-          <LoadingScreen ref={loadingScreenRef} progress={progress} isCoarsePointer={isCoarsePointer} onEnter={handleEnter} />
+          <LoadingScreen ref={loadingScreenRef} progress={warm ? progress : Math.min(progress, 99)} isCoarsePointer={isCoarsePointer} onEnter={handleEnter} />
         )}
         {/* The "Click to Explore" / "Scroll to Explore" caption that used to
             sit here is gone. It was screen chrome over a scene that is the

@@ -298,6 +298,12 @@ export const OPTICS_COMPANION_DISTANCE = 3.4
  *  and leaves roughly a tenth of the screen's height below it -- clear of the
  *  journey rail and the chrome row, both of which sit at z-10. */
 export const OPTICS_COMPANION_DROP = 0.72
+/** The same at Contact, where the links are lower down the screen than
+ *  anything else in the scene and the beacon has to clear them. A wide frame
+ *  needs it lower still, and smaller: the stone fills more of it, and looking
+ *  up with the cursor brings the links down to within a word of the edge. */
+export const OPTICS_COMPANION_CONTACT = { drop: 0.88, size: 0.7 }
+export const OPTICS_COMPANION_CONTACT_TALL = { drop: 0.82, size: 1 }
 
 /** The beacon's radius once anchored, in world units at the distance above.
  *

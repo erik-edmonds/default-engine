@@ -1,6 +1,6 @@
 "use client"
 
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, Suspense } from "react"
+import { forwardRef, lazy, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, Suspense } from "react"
 import * as THREE from "three"
 import type { Group, Mesh, Object3D } from "three"
 import gsap from "gsap"
@@ -22,8 +22,6 @@ import { tweenDuration, prefersReducedMotion } from "@/helpers/motion"
 import { pointerState } from "@/helpers/cursor"
 import { useCoarsePointer } from "@/helpers/useCoarsePointer"
 import { Avatar } from "@/components/models/Avatar"
-import { FlyingDragonite } from "@/components/models/FlyingDragonite"
-import { Rope } from "@/components/canvas/PaperSky"
 import { ROPE_RADIUS_NEAR, STRING_TOP, SUBJECT_DROP_PORTRAIT, SUBJECT_ROPE_IN_PORTRAIT } from "@/config/paperSky"
 import {
   CAMERA_BEHIND,
@@ -33,8 +31,15 @@ import {
   placeInFlightFrame,
   type FlightBasis,
 } from "@/config/flightFrame"
-import { Dragonite, type DragoniteHandle } from "@/components/models/Dragonite"
+import type { DragoniteHandle } from "@/components/models/Dragonite"
 import { xrActive, xrArmed, xrPriority } from "@/helpers/xr"
+
+// THE SKY JOURNEY'S HALF OF THIS FILE, LOADED ONLY IF IT IS EVER FLOWN. It is
+// parked, and importing it outright cost every visit the Dragonite's 0.6MB
+// model and the whole paper world's code.
+const Dragonite = lazy(() => import("@/components/models/Dragonite").then((m) => ({ default: m.Dragonite })))
+const FlyingDragonite = lazy(() => import("@/components/models/FlyingDragonite").then((m) => ({ default: m.FlyingDragonite })))
+const Rope = lazy(() => import("@/components/canvas/PaperSky").then((m) => ({ default: m.Rope })))
 
 /** The choreography lives in config/skyJourney.ts now, shared with the camera.
  *  It used to be defined here and nowhere else, which meant CameraController

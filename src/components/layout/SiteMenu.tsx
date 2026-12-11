@@ -1,56 +1,47 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useAtomValue } from "jotai"
 
 import { ACHIEVEMENTS } from "@/config/achievements"
 import { ABOUT_PARAGRAPHS } from "@/config/portals"
+import { QUALITY_CHOICES, QUALITY_LABELS } from "@/config/quality"
+import { MenuIcon, type MenuIconId } from "@/components/layout/MenuIcons"
+import type { MenuObjectId } from "@/components/layout/MenuObject"
 import { achievementProgress, useAchievementCount } from "@/helpers/achievements"
+import { setQualityChoice, useQuality } from "@/helpers/quality"
+import { useCoarsePointer } from "@/helpers/useCoarsePointer"
 
-/** The tabs, in order, each with the picture that stands beside it.
+// Fetched when the menu first opens, models and all.
+const MenuObject = lazy(() => import("@/components/layout/MenuObject"))
+
+/** The tabs, in order, each with what stands beside it.
  *
  *  THE PICTURE IS PART OF THE TAB, not decoration on the panel: "images on
  *  the left side of each tab". Switching tab switches the picture, which is
  *  what the reference does and what makes the modal read as a place rather
  *  than a settings dialog.
  *
- *  The files are frames of this island, captured from the running scene at
- *  560x723 -- a menu that shows you the thing you are standing in. */
-const TABS = [
-  { id: "settings", glyph: "⚙", label: "Settings", shot: "/images/menu/settings.jpg" },
-  { id: "achievements", glyph: "★", label: "Achievements", shot: "/images/menu/achievements.jpg" },
-  { id: "help", glyph: "?", label: "How this works", shot: "/images/menu/help.jpg" },
-  { id: "about", glyph: "i", label: "About me", shot: "/images/menu/about.jpg" },
-] as const
-type TabId = (typeof TABS)[number]["id"]
+ *  A model where there is an object that says what the tab is, and a portrait
+ *  where the subject is a person. */
+const TABS: { id: TabId; label: string; object?: MenuObjectId; shot?: string }[] = [
+  { id: "settings", label: "Settings", object: "gear" },
+  { id: "achievements", label: "Achievements", object: "medal" },
+  { id: "help", label: "How this works", object: "question" },
+  { id: "about", label: "About me", shot: "/images/menu/about.jpg" },
+]
+type TabId = Extract<MenuIconId, "settings" | "achievements" | "help" | "about">
 
-/** The tips, one per view, stepped through with the arrows.
- *
- *  Written as "here is what there is" rather than "do this, then this": the
- *  island rewards poking at, and a page that lists the answers turns it
- *  into a chore list. */
-const TIPS: { title: string; body: string }[] = [
-  {
-    title: "Welcome",
-    body: "An island you can wander around. Nothing here is a menu — the things worth finding are objects in the scene.",
-  },
-  {
-    title: "Getting around",
-    body: "Four rings mark the places you can stand. Click one and the camera flies there. On a phone, scroll instead — the rail on the right jumps straight to a destination.",
-  },
-  {
-    title: "The two windows",
-    body: "Two portals stand around the island. Double-click one to step through it, or press and hold on a touchscreen.",
-  },
-  {
-    title: "Things that react",
-    body: "Several objects do something when you click them. One changes the weather. One plays. One takes you off the island entirely.",
-  },
-  {
-    title: "The sky",
-    body: "There is a way up from the beach. Once you are up there, keep scrolling — the journey has an end, and something is waiting at it.",
-  },
+/** What there is to do here, and how. A phone has no rings, no map and nothing
+ *  to look round with, so it is not told about them. */
+const GUIDE: { what: string; mouse: string; touch?: string }[] = [
+  { what: "Look around", mouse: "Move the mouse" },
+  { what: "Travel", mouse: "Click a ring, or a spot on the map", touch: "Swipe up or down" },
+  { what: "Step inside", mouse: "Double-click a portal", touch: "Press and hold a portal" },
+  { what: "Change the time", mouse: "Click the cube, top right", touch: "Tap the cube, top right" },
+  { what: "Ask a question", mouse: "Click the glowing beacon on the pier", touch: "Tap the glowing beacon on the pier" },
+  { what: "Find secrets", mouse: "Click things. Some of them answer.", touch: "Tap things. Some of them answer." },
 ]
 
 /** The menu button, and the modal behind it.
@@ -156,6 +147,11 @@ function MenuModal({
   total: number
 }) {
   const panel = useRef<HTMLDivElement>(null)
+  const { object, shot } = TABS.find((t) => t.id === tab)!
+  // What the object was before the About tab hid it, so that it is the same
+  // one behind the portrait rather than nothing.
+  const [lastObject, setLastObject] = useState<MenuObjectId>(object ?? "gear")
+  if (object && object !== lastObject) setLastObject(object)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -206,11 +202,11 @@ function MenuModal({
               data-on={tab === t.id ? "true" : "false"}
               onClick={() => onTab(t.id)}
             >
-              <span aria-hidden="true">{t.glyph}</span>
+              <MenuIcon id={t.id} />
             </button>
           ))}
           <button type="button" className="menu-tab menu-close" aria-label="Close" onClick={onClose}>
-            <span aria-hidden="true">✕</span>
+            <MenuIcon id="close" />
           </button>
         </div>
 
@@ -218,7 +214,10 @@ function MenuModal({
           {/* Decorative: the picture says nothing the tab's own label does
               not already say, so a screen reader is better off skipping it. */}
           <figure className="menu-figure">
-            <img src={TABS.find((t) => t.id === tab)?.shot} alt="" aria-hidden="true" />
+            <Suspense fallback={null}>
+              <MenuObject id={lastObject} hidden={!object} />
+            </Suspense>
+            {shot && <img src={shot} alt="" aria-hidden="true" />}
           </figure>
 
           <div className="menu-main">
@@ -242,16 +241,10 @@ function MenuModal({
   )
 }
 
-/** PLACEHOLDERS, AND LABELLED AS SUCH IN THE CODE IF NOT ON SCREEN.
- *
- *  Quality and Renderer change their own value on click and do nothing
- *  else yet -- they exist so the shape of the panel is settled before the
- *  work of wiring them to the renderer begins. Audio is real: it is the
- *  same SoundToggle the corner used to hold, minus its white disc. */
+/** Audio is the same SoundToggle the corner used to hold, minus its white
+ *  disc. Quality takes effect as it is picked: see helpers/quality.ts. */
 function SettingsTab({ soundToggle }: { soundToggle: React.ReactNode }) {
-  const [quality, setQuality] = useState<"High" | "Low">("High")
-  const RENDERERS = ["WebGPU", "WebGL", "Auto"] as const
-  const [renderer, setRenderer] = useState<(typeof RENDERERS)[number]>("WebGPU")
+  const { choice, auto } = useQuality()
 
   return (
     <>
@@ -260,22 +253,27 @@ function SettingsTab({ soundToggle }: { soundToggle: React.ReactNode }) {
         <dt>Audio</dt>
         <dd className="menu-audio">{soundToggle}</dd>
 
-        <dt>Quality</dt>
-        <dd>
-          <button type="button" className="menu-value" onClick={() => setQuality((q) => (q === "High" ? "Low" : "High"))}>
-            {quality}
-          </button>
-        </dd>
-
-        <dt>Renderer</dt>
-        <dd>
-          <button
-            type="button"
-            className="menu-value"
-            onClick={() => setRenderer((r) => RENDERERS[(RENDERERS.indexOf(r) + 1) % RENDERERS.length])}
-          >
-            {renderer}
-          </button>
+        <dt id="menu-quality">Quality</dt>
+        <dd className="menu-wide">
+          {/* Radio buttons underneath, so the arrow keys work and a screen
+              reader says which of how many. */}
+          <div className="menu-choices" role="radiogroup" aria-labelledby="menu-quality">
+            {QUALITY_CHOICES.map((option) => (
+              <label key={option} className="menu-choice">
+                <input
+                  type="radio"
+                  name="quality"
+                  value={option}
+                  checked={choice === option}
+                  onChange={() => setQualityChoice(option)}
+                />
+                <span>
+                  {QUALITY_LABELS[option]}
+                  {option === "auto" && ` (${QUALITY_LABELS[auto]})`}
+                </span>
+              </label>
+            ))}
+          </div>
         </dd>
       </dl>
     </>
@@ -301,7 +299,7 @@ function AchievementsTab({ found, total }: { found: number; total: number }) {
                     point, and a list of answers is not a thing to find. */}
                 <strong>{done ? a.title : "???"}</strong>
                 <span className="menu-achievement-count">
-                  {done && <span aria-hidden="true">✓ </span>}
+                  {done && <MenuIcon id="check" size={13} />}
                   {at}/{a.target}
                 </span>
               </div>
@@ -335,35 +333,23 @@ function AboutTab() {
 }
 
 function HelpTab() {
-  const [at, setAt] = useState(0)
-  const tip = TIPS[at]
+  const touch = useCoarsePointer()
   return (
     <>
-      <h2 className="menu-title">{tip.title}</h2>
-      <p className="menu-tip">{tip.body}</p>
-      <div className="menu-arrows">
-        <button
-          type="button"
-          className="menu-arrow"
-          aria-label="Previous tip"
-          disabled={at === 0}
-          onClick={() => setAt((i) => Math.max(0, i - 1))}
-        >
-          ‹
-        </button>
-        <span className="menu-arrow-count">
-          {at + 1} / {TIPS.length}
-        </span>
-        <button
-          type="button"
-          className="menu-arrow"
-          aria-label="Next tip"
-          disabled={at === TIPS.length - 1}
-          onClick={() => setAt((i) => Math.min(TIPS.length - 1, i + 1))}
-        >
-          ›
-        </button>
-      </div>
+      <h2 className="menu-title">Welcome</h2>
+      <p className="menu-tip">This island is my portfolio. Wander as you like.</p>
+      <dl className="menu-guide">
+        {GUIDE.map(({ what, mouse, touch: tap }) => {
+          const how = touch ? tap : mouse
+          if (!how) return null
+          return (
+            <div key={what}>
+              <dt>{what}</dt>
+              <dd>{how}</dd>
+            </div>
+          )
+        })}
+      </dl>
     </>
   )
 }

@@ -45,6 +45,9 @@ const TORCH_LIGHT_DISTANCE = 5.5
  *  changes. */
 const TORCH_COLOUR = "#ff7a30"
 
+/** The island the contact hologram stands on. */
+const STAGE_ISLAND = "moon-island"
+
 export function TorchRing({
   litRef,
   glowRef,
@@ -56,11 +59,15 @@ export function TorchRing({
   // merely dimmed. Flips twice a day-cycle at most, which is the same
   // argument HotspotPortal makes for setting state from a frame callback.
   const [lit, setLit] = useState(false)
+  const [stage, setStage] = useState(false)
   const lights = useRef<THREE.Group>(null)
 
   useFrame(() => {
-    // Out, on the stage: a flame lights itself.
-    const burning = litRef.current && stageRun.dim < 0.5
+    // The one at Contact burns at any hour while the lights are down: it stands
+    // beside the stage, and unlit it is a black stick.
+    const onStage = stageRun.dim > 0.5
+    if (onStage !== stage) setStage(onStage)
+    const burning = litRef.current && !onStage
     if (burning !== lit) setLit(burning)
     const group = lights.current
     if (!group) return
@@ -79,7 +86,7 @@ export function TorchRing({
           <pointLight
             key={`torch-light-${i}`}
             // Just above the head of the torch, where the flame is.
-            position={[site.position[0], site.position[1] + TORCH_FLAME_HEIGHT, site.position[2]]}
+            position={[site.position[0], site.position[1] + TORCH_FLAME_HEIGHT * (site.scale ?? TORCH_SCALE), site.position[2]]}
             distance={TORCH_LIGHT_DISTANCE}
             decay={2}
             intensity={0}
@@ -94,7 +101,7 @@ export function TorchRing({
           // the portal, on the island" is a claim about two screen positions
           // and a surface, and none of it is checkable on an anonymous node.
           name={`torch-site-${site.island}`}
-          lit={lit}
+          lit={site.island === STAGE_ISLAND ? lit || stage : lit}
           position={site.position}
           rotation={[0, site.rotationY, 0]}
           // MEASURED, NOT PICKED. At 0.17 the whole torch was 0.39 world
@@ -102,7 +109,7 @@ export function TorchRing({
           // is why eight lit torches were invisible in the night
           // screenshot. 0.6 puts it near 1.4 units, a third the height of
           // the trees already standing on the same islands.
-          scale={TORCH_SCALE}
+          scale={site.scale ?? TORCH_SCALE}
         />
       ))}
     </>

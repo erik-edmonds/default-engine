@@ -27,6 +27,7 @@ import { DeadCampfire } from "@/components/models/DeadCampfire"
 import { Aurora } from "./Aurora"
 import { tweenDuration } from "@/helpers/motion"
 import { sunState } from "@/helpers/sunTracker"
+import { useQuality } from "@/helpers/quality"
 import { TorchRing } from "@/components/canvas/TorchRing"
 
 // dirX/dirY/dirZ describe a DIRECTION, but a directionalLight takes a
@@ -248,6 +249,15 @@ function nextAngle(current: number, targetBase: number) {
   return target
 }
 
+/** three sizes a shadow map once, when it first draws into it, so a new size
+ *  needs the old map thrown away. */
+function dropStaleShadowMap(light: THREE.DirectionalLight, size: number) {
+  const { map } = light.shadow
+  if (!map || map.width === size) return
+  map.dispose()
+  light.shadow.map = null
+}
+
 export function Environment({
   from,
   target,
@@ -376,12 +386,23 @@ export function Environment({
     key.shadow.camera.updateProjectionMatrix()
   }, [])
 
+  const shadowMap = useQuality().preset.shadowMap
+  useEffect(() => {
+    if (dirRef.current) dropStaleShadowMap(dirRef.current, shadowMap)
+  }, [shadowMap])
+
   const skyMaterial = useMemo(
     () =>
       new THREE.ShaderMaterial({
         vertexShader: skyVertexShader,
         fragmentShader: skyFragmentShader,
         side: THREE.BackSide,
+        // NO DEPTH, so the corner shading leaves the sky alone. It skips any
+        // pixel nothing has been drawn at, and a dome that writes depth is
+        // something drawn at every one of them: it was working out how dark
+        // the corners of an empty sky are, over most of the screen. Drawn
+        // first instead -- see the mesh.
+        depthWrite: false,
         uniforms: {
           uTop: { value: new THREE.Color(PRESETS[target].skyTop) },
           uHorizon: { value: new THREE.Color(PRESETS[target].skyHorizon) },
@@ -690,7 +711,10 @@ export function Environment({
       // The aurora's band height comes from direction-from-the-origin, so
       // rising 160 units sinks the curtain toward the horizon. Faded out with
       // the rest of the sky furniture.
-      auroraMaterialRef.current.uniforms.uOpacity.value = b.auroraOpacity * auroraVisibility * surveyShare
+      const auroraOpacity = b.auroraOpacity * auroraVisibility * surveyShare
+      auroraMaterialRef.current.uniforms.uOpacity.value = auroraOpacity
+      // Three phases out of four it is at nothing, and it covers the whole sky.
+      auroraMaterialRef.current.visible = auroraOpacity > 0.001
     }
 
     // The island's fog is depth cue for a world with depth. The paper world is
@@ -733,7 +757,7 @@ export function Environment({
           cannot catch this one: it is centred on the origin, so its lowest
           point is 800 units DOWN, nowhere near the sky ceiling. See
           MINIMAP_EXCLUDED. */}
-      <mesh name="sky-dome" scale={800}>
+      <mesh name="sky-dome" scale={800} renderOrder={-1000}>
         <sphereGeometry />
         <primitive object={skyMaterial} attach="material" />
       </mesh>
@@ -761,7 +785,7 @@ export function Environment({
       <directionalLight
         ref={dirRef}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[shadowMap, shadowMap]}
         shadow-camera-left={-SHADOW_EXTENT}
         shadow-camera-right={SHADOW_EXTENT}
         shadow-camera-top={SHADOW_EXTENT}
@@ -791,7 +815,9 @@ export function Environment({
         // Don't push past ~12 either way: r185 filters with a 5-sample Vogel
         // disk rotated per pixel by interleaved gradient noise, and with no
         // TAA to resolve it a wide radius reads as dither, not softness.
-        shadow-radius={5}
+        //
+        // Halved with the map, since a texel of the smaller one is twice as wide.
+        shadow-radius={5 * (shadowMap / 2048)}
       />
       {/* three only recomputes target.matrixWorld for a target that's in the
           scene graph, so this has to be rendered, not just constructed. */}

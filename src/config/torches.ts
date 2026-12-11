@@ -58,6 +58,8 @@ export interface TorchSite {
   position: [number, number, number]
   /** Turned so the three do not read as a matched set. */
   rotationY: number
+  /** Where it is seen from further off than the others. TORCH_SCALE if absent. */
+  scale?: number
 }
 
 /** How big a torch is drawn. 0.8 of the model's own scale makes it about 1.9
@@ -67,44 +69,23 @@ export interface TorchSite {
 export const TORCH_SCALE = 0.8
 
 /** The torch model is 2.32 units tall at scale 1, so its flame sits at about
- *  0.86 of that. Derived rather than typed, so changing TORCH_SCALE moves the
+ *  0.86 of that. Derived rather than typed, so changing the scale moves the
  *  light with the fire instead of leaving it floating at the old height. */
-export const TORCH_FLAME_HEIGHT = 2.32 * 0.86 * TORCH_SCALE
+export const TORCH_FLAME_HEIGHT = 2.32 * 0.86
 
-/** ROTATED +10 DEGREES WITH THE ISLAND, and not re-surveyed.
- *
- *  The island turned from rotateY(90 deg) to rotateY(100 deg) and left these
- *  three standing in open air. They are rigidly attached to it, so the repair
- *  is the same rotation about the world Y axis rather than a fresh scan --
- *  each torch keeps the ground height it was measured at, because a Y
- *  rotation does not change Y. `scripts/rotate-island-props.mjs` did the
- *  arithmetic; rotationY gets the delta added so the three stay turned away
- *  from each other.
- *
- *  THE SCREEN POSITIONS QUOTED ABOVE ARE FROM THE 90-DEGREE SURVEY. The
- *  reasoning behind each one still holds, but the pixel numbers do not -- the
- *  camera now looks at a differently-turned island. Re-measure before trusting
- *  them. */
 export const TORCH_SITES: TorchSite[] = [
-  // The tree island -- portal 01, the Gallery. Projects to screen x 1012
-  // against a portal that ends at 955: clear of it, and on surface measured
-  // at 1.51.
-  { island: "left-tree", portal: "01", position: [-17.94, 1.51, -11.85], rotationY: 1.3745 - Math.PI / 12 },
+  // PLACED BY HAND, BY ERIK, as marks drawn on screenshots of each viewpoint.
+  // Each is the point where a ray through the foot of the drawn torch met the
+  // ground, so the surveys described above no longer apply to these three.
 
-  // The moon island. Portal 02 is gone from here and the contact hologram
-  // stands in its place (config/contact.ts); the torch stayed, on a shelf of
-  // rock measured at 5.42, to the hologram's right as you face it.
-  { island: "moon-island", portal: "none -- the contact hologram", position: [11.27, 5.42, -18.6], rotationY: -0.4255 - Math.PI / 12 },
+  // Right of the Projects portal. Twelve units from the lens, against seven
+  // for the other two, and drawn the largest: hence the size.
+  { island: "left-tree", portal: "01", position: [-19.61, 1.3, -12.2], rotationY: 1.3745 - Math.PI / 12, scale: 1.6 },
 
-  // The big upper island -- portal 03, the mini-game. Screen x 1088 against
-  // a portal ending at 858.
-  //
-  // 11.26, NOT THE 13.69 THE SCAN LIKED BEST. I picked 13.69 first on the
-  // reasoning that two neighbouring cells agreeing to the centimetre meant a
-  // flat rock rather than a treetop -- which is wrong, because two
-  // neighbouring samples of the SAME TREE agree just as exactly. The torch
-  // came out hanging two metres above the grass, plainly, in a screenshot.
-  // The island here carries a stand of trees; 11.2 is the band three cells
-  // agree on BELOW them (11.17, 11.26, 11.18) and is the ground.
-  { island: "upper", portal: "03", position: [-7.48, 11.26, -12.93], rotationY: 0.6745 - Math.PI / 12 },
+  // Left of the contact hologram's stone. The mark itself was over the sea;
+  // this is the nearest rock to it.
+  { island: "moon-island", portal: "none -- the contact hologram", position: [14.12, 3.08, -17.94], rotationY: -0.4255 - Math.PI / 12 },
+
+  // Right of the mini-game portal, on the near slope.
+  { island: "upper", portal: "03", position: [-8.21, 12.6, -22.96], rotationY: 0.6745 - Math.PI / 12 },
 ]

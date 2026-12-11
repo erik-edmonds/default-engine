@@ -4,7 +4,8 @@ import { useEffect, useMemo } from "react"
 import * as THREE from "three"
 import { useThree, useFrame } from "@react-three/fiber"
 import { LensFlareEffect } from "@react-three/postprocessing"
-import { BlendFunction } from "postprocessing"
+import { BlendFunction, Effect } from "postprocessing"
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js"
 
 import { sunState } from "@/helpers/sunTracker"
 
@@ -26,6 +27,73 @@ import { sunState } from "@/helpers/sunTracker"
 // centre blown (the sun's own core), ~0.6 at d=0.15, ~0.2 haze by d=0.5.
 const FLARE_GAIN = new THREE.Color(22, 12, 6)
 
+/** How much smaller than the screen the glare is drawn, a side. */
+const FLARE_SCALE = 0.25
+
+/** The library's glare, drawn small and laid over the picture.
+ *
+ *  The library works the whole thing out for every pixel on the screen, every
+ *  frame, ten circles and six hexagons and all, and its last line is "add this
+ *  to what was already there". Nothing in it looks at what was already there.
+ *  So it does not have to be worked out at the screen's size: it is a soft
+ *  glow, and a sixteenth of the pixels stretched back up is the same soft glow.
+ *
+ *  AND IT WORKED IT ALL OUT THREE PHASES OF THE DAY OUT OF FOUR, when the
+ *  glare is at nothing. At nothing this draws nothing. */
+class SunGlareEffect extends Effect {
+  /** Owns the uniforms, and supplies the shader. Never rendered itself. */
+  readonly flare: LensFlareEffect
+  private target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })
+  private quad: FullScreenQuad
+
+  constructor(flare: LensFlareEffect) {
+    super("SunGlareEffect", /* glsl */ `
+      uniform sampler2D glare;
+      uniform float glareOn;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        outputColor = inputColor;
+        if (glareOn > 0.5) outputColor.rgb += texture2D(glare, uv).rgb;
+      }
+    `, {
+      blendFunction: BlendFunction.NORMAL,
+      uniforms: new Map<string, THREE.Uniform>([
+        ["glare", new THREE.Uniform(null)],
+        ["glareOn", new THREE.Uniform(0)],
+      ]),
+    })
+    this.flare = flare
+    this.uniforms.get("glare")!.value = this.target.texture
+    this.quad = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: Object.fromEntries(flare.uniforms),
+      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }",
+      fragmentShader: `varying vec2 vUv;\n${flare.getFragmentShader()}\nvoid main() { vec4 c; mainImage(vec4(0.0), vUv, c); gl_FragColor = vec4(c.rgb, 1.0); }`,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }))
+  }
+
+  override setSize(width: number, height: number) {
+    this.target.setSize(Math.max(1, Math.round(width * FLARE_SCALE)), Math.max(1, Math.round(height * FLARE_SCALE)))
+  }
+
+  override update(renderer: THREE.WebGLRenderer, _inputBuffer: THREE.WebGLRenderTarget, delta: number) {
+    this.flare.uniforms.get("time")!.value += delta
+    // Backwards from its name: 1 is fully hidden. See useFrame below.
+    const on = this.flare.uniforms.get("opacity")!.value < 1
+    this.uniforms.get("glareOn")!.value = on ? 1 : 0
+    if (!on) return
+    renderer.setRenderTarget(this.target)
+    this.quad.render(renderer)
+  }
+
+  override dispose() {
+    super.dispose()
+    this.target.dispose()
+    this.quad.material.dispose()
+    this.quad.dispose()
+  }
+}
 
 // Evening sun glare.
 //
@@ -50,7 +118,7 @@ export function SunFlare() {
   const ndc = useMemo(() => new THREE.Vector3(), [])
 
   const effect = useMemo(
-    () =>
+    () => new SunGlareEffect(
       new LensFlareEffect({
         blendFunction: BlendFunction.NORMAL,
         enabled: true,
@@ -98,7 +166,7 @@ export function SunFlare() {
         screenRes: new THREE.Vector2(size.width, size.height),
         // Starts fully hidden. NOTE the inversion -- see useFrame below.
         opacity: 1,
-      }),
+      })),
     // Constructed once; every parameter that varies is driven as a uniform
     // below. `size` is only read for the initial value, and kept in sync by
     // the effect underneath.
@@ -107,15 +175,15 @@ export function SunFlare() {
   )
 
   useEffect(() => {
-    const res = effect.uniforms.get("screenRes")
+    const res = effect.flare.uniforms.get("screenRes")
     if (res) res.value.set(size.width, size.height)
   }, [effect, size])
 
   useEffect(() => () => effect.dispose(), [effect])
 
   useFrame(({ camera }) => {
-    const lensPosition = effect.uniforms.get("lensPosition")
-    const opacity = effect.uniforms.get("opacity")
+    const lensPosition = effect.flare.uniforms.get("lensPosition")
+    const opacity = effect.flare.uniforms.get("opacity")
     if (!lensPosition || !opacity) return
 
     ndc.copy(sunState.position).project(camera)

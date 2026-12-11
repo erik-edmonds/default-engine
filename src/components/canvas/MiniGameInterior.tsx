@@ -8,7 +8,7 @@ import { GLTFLoader } from "three-stdlib"
 /** What is behind the Mini-Game portal: the racing game's own track and car,
  *  turning slowly.
  *
- *  THE SAME MODELS THE GAME LOADS, AND DELIBERATELY NOT THE GAME.
+ *  THE GAME'S MODELS, AND DELIBERATELY NOT THE GAME.
  *
  *  The portal used to hold the island's avatar, which said nothing about a
  *  racing game -- a window should show what is through it. Running the
@@ -19,9 +19,10 @@ import { GLTFLoader } from "three-stdlib"
  *  this scene cannot give it. A slow turntable reads as "a racing game is
  *  through here" at a fraction of the cost.
  *
- *  Loaded lazily by the portal's own `roomAwake` gate, so the 4.5MB track
- *  only arrives once you have travelled to this hotspot -- it is not part of
- *  the island's initial payload.
+ *  COPIES OF THE GAME'S MODELS, WITH SMALLER PICTURES ON THEM. The game's own
+ *  come to 5.9MB and four 4096-pixel textures, which is a third of a second
+ *  of the page standing still while the card takes them. These come to 0.7MB
+ *  and load behind the loading screen with everything else.
  */
 
 /** The track is modelled at racing scale -- tens of units across -- and the
@@ -36,12 +37,10 @@ const TURN_RATE = 0.085
 
 export function MiniGameInterior() {
   const group = useRef<THREE.Group>(null)
-  const track = useLoader(GLTFLoader, "/racing/models/track.glb")
-  const car = useLoader(GLTFLoader, "/racing/models/car.glb")
+  const track = useLoader(GLTFLoader, "/models/window_track.glb")
+  const car = useLoader(GLTFLoader, "/models/window_car.glb")
 
-  // Cloned, because useLoader hands back one cached scene per URL and
-  // /mini-game loads these same two files. Without this, entering the portal
-  // would reparent the track out of the game's own scene graph.
+  // Cloned, because useLoader hands back one cached scene per URL.
   const trackModel = useMemo(() => track.scene.clone(), [track])
   const carModel = useMemo(() => car.scene.clone(), [car])
 

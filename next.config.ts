@@ -63,7 +63,7 @@ const nextConfig: NextConfig = {
         // from this list and pays for it. The file is versioned by the pinned
         // laz-perf dependency, so the year-with-revalidation rule above is the
         // right one: a dependency bump changes the bytes and a 304 is cheap.
-        source: "/:dir(models|sound|scripts|water|cubemap|images|wasm)/:path*",
+        source: "/:dir(models|sound|scripts|water|cubemap|images|wasm|draco)/:path*",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, must-revalidate" }],
       },
     ];

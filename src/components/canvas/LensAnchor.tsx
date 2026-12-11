@@ -5,10 +5,10 @@ import * as THREE from "three"
 import { useFrame, useThree } from "@react-three/fiber"
 
 import { LENS_PANEL_CLEARANCE } from "@/config/lens"
-import { OPTICS_COMPANION_SCALE } from "@/config/optics"
 import { lensNode, useLensPanel } from "@/helpers/lensPanel"
 import { opticsRun } from "@/helpers/optics"
 import { skyFrame } from "@/helpers/skyFrame"
+import { companionScale } from "@/helpers/stage"
 
 /** How close to the edge the orb may sit and still carry the panel.
  *
@@ -94,7 +94,7 @@ export function LensAnchor() {
     // THE ORB'S SCREEN RADIUS, from the live camera rather than a constant.
     //
     // The sphere is modelled at radius 1 and BeaconCompanion scales the group
-    // that carries it, so OPTICS_COMPANION_SCALE is its world radius wherever
+    // that carries it, so that scale is its world radius wherever
     // the panel can be open. frameHalfHeight(d) is d * tanV, so the radius as
     // a share of the half-frame is scale / (d * tanV), and half the canvas is
     // what that share is of. `skyFrame` is republished every frame by
@@ -102,7 +102,7 @@ export function LensAnchor() {
     // force, which a constant computed from ISLAND_FOV_Y would not.
     const distance = camera.position.distanceTo(opticsRun.beacon)
     const halfHeight = distance * skyFrame.tanV
-    const radius = halfHeight > 0 ? (OPTICS_COMPANION_SCALE / halfHeight) * (size.height / 2) : 0
+    const radius = halfHeight > 0 ? (companionScale() / halfHeight) * (size.height / 2) : 0
     const clear = radius + LENS_PANEL_CLEARANCE
 
     // THE VISIBLE BAND, not the layout viewport. With the on-screen keyboard

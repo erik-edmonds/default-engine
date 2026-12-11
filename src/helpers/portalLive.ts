@@ -1,6 +1,10 @@
 "use client"
 
 import { createContext, useContext, type RefObject } from "react"
+import { atom } from "jotai"
+
+/** A portal is opening, open, or closing, and is drawing the whole frame. */
+export const portalFillsFrame = atom(false)
 
 /** How open a portal is, 0..1, published to whatever is inside it.
  *

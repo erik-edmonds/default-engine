@@ -29,7 +29,7 @@ export function Base(props: ThreeElements['group']) {
     actions["Circles"]?.reset().play()
   }, [])
   return (
-    <group ref={group} {...props} dispose={null}>
+    <group ref={group} name="beacon-base" {...props} dispose={null}>
       <group name="Scene">
         <group name="Sketchfab_model" rotation={[-Math.PI / 2, 0, 0]} scale={0.467}>
           <group name="Root">

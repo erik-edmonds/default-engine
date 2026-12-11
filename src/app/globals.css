@@ -1208,7 +1208,9 @@ html[data-keyboard="true"] .keyboard-rail {
 .menu-panel {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
+  /* ONE HEIGHT FOR EVERY TAB. The panel is centred, so a height of its own for
+     each would move the tabs out from under the cursor as they are clicked. */
+  flex: 0 1 540px;
   min-height: 0;
   /* No padding: the picture runs to the panel's edge and the tab strip sits
      flush on it. Only the reading column carries any inset of its own. */
@@ -1236,6 +1238,8 @@ html[data-keyboard="true"] .keyboard-rail {
   overflow: hidden;
   background: #070707;
 }
+.menu-figure > *, .menu-object { position: absolute; inset: 0 }
+.menu-object[hidden] { display: none }
 .menu-figure img {
   display: block;
   width: 100%;
@@ -1322,19 +1326,25 @@ html[data-keyboard="true"] .keyboard-rail {
 .menu-rows dd:first-of-type { border-top: 0 }
 .menu-audio { display: flex; align-items: center; min-height: 34px }
 
-.menu-value {
-  min-width: 86px;
-  padding: 7px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: transparent;
-  color: #fff;
-  font: inherit;
+/* The four levels, in one strip under their label: four words do not fit
+   beside it on a phone. */
+.menu-rows #menu-quality { grid-column: 1 / -1 }
+.menu-rows .menu-wide { grid-column: 1 / -1; justify-self: stretch; border-top: 0; padding: 0 }
+.menu-choices { display: flex; border: 1px solid rgba(255, 255, 255, 0.3) }
+.menu-choice { flex: 1 1 auto; position: relative; cursor: pointer }
+.menu-choice + .menu-choice { border-left: 1px solid rgba(255, 255, 255, 0.3) }
+.menu-choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer }
+.menu-choice span {
+  display: block;
+  padding: 11px 8px;
+  text-align: center;
   font-size: 0.82rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.72);
 }
-.menu-value:hover, .menu-value:focus-visible { background: #fff; color: #0c0c0c }
+.menu-choice:hover span { color: #fff; background: #1c1c1c }
+.menu-choice input:checked + span { background: #fff; color: #0c0c0c }
+.menu-choice input:focus-visible + span { outline: 1px solid #fff; outline-offset: 2px }
 
 /* --- achievements -------------------------------------------------------- */
 .menu-count {
@@ -1352,6 +1362,9 @@ html[data-keyboard="true"] .keyboard-rail {
 .menu-achievement-head strong { font-size: 0.93rem; font-weight: 700 }
 .menu-achievement-count {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 0.76rem;
   font-variant-numeric: tabular-nums;
   color: rgba(255, 255, 255, 0.5);
@@ -1363,45 +1376,29 @@ html[data-keyboard="true"] .keyboard-rail {
 .menu-bar { height: 2px; margin-top: 9px; background: rgba(255, 255, 255, 0.14) }
 .menu-bar > div { height: 100%; background: #fff }
 
-/* --- the tips ------------------------------------------------------------ */
-.menu-tip { margin: 0; font-size: 0.9rem; line-height: 1.65; color: rgba(255,255,255,0.78); min-height: 6rem }
+/* --- welcome, and about --------------------------------------------------- */
+.menu-tip { margin: 0 0 20px; font-size: 0.9rem; line-height: 1.65; color: rgba(255,255,255,0.78) }
+.menu-guide { margin: 0 }
+.menu-guide > div {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  gap: 2px 18px;
+  padding: 11px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.menu-guide dt { font-weight: 700 }
+.menu-guide dd { margin: 0; color: rgba(255, 255, 255, 0.72) }
 .menu-about p { margin: 0 0 1rem; font-size: 0.9rem; line-height: 1.65; color: rgba(255,255,255,0.78) }
 .menu-about p:last-child { margin-bottom: 0 }
-.menu-arrows {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  margin-top: 18px;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  padding-top: 14px;
-}
-.menu-arrow {
-  width: 34px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: transparent;
-  color: #fff;
-  font: inherit;
-  font-size: 1rem;
-  cursor: pointer;
-}
-.menu-arrow + .menu-arrow { border-left: 0 }
-.menu-arrow:hover:not(:disabled) { background: #fff; color: #0c0c0c }
-.menu-arrow:disabled { opacity: 0.28; cursor: default }
-.menu-arrow-count {
-  margin-left: auto;
-  font-size: 0.74rem;
-  letter-spacing: 0.12em;
-  font-variant-numeric: tabular-nums;
-  color: rgba(255,255,255,0.45);
-}
 
 /* On a narrow screen the picture goes above the reading column rather than
    beside it -- a 44% column of a phone's width is a stamp, not a picture. */
 @media (max-width: 720px) {
-  .menu-panel { flex-direction: column; max-height: 88dvh }
+  .menu-panel { flex-direction: column; flex-basis: 600px; max-height: 88dvh }
+  .menu-main { min-height: 0 }
+  .menu-guide > div { grid-template-columns: 7.4rem 1fr }
   .menu-figure { flex: 0 0 150px }
   /* Cropped to a strip here, and a centred strip of a portrait is a chest. */
   .menu-figure img[src$="about.jpg"] { object-position: 50% 14% }

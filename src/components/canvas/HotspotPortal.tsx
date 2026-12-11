@@ -1,12 +1,13 @@
 "use client"
 
-import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
+import { Suspense, useCallback, useMemo, useRef, type ReactNode, type RefObject } from "react"
 import * as THREE from "three"
 import { useFrame } from "@react-three/fiber"
 
 import Frame from "@/components/canvas/Card"
 import { prefersReducedMotion } from "@/helpers/motion"
 import { PortalLiveContext } from "@/helpers/portalLive"
+import { StillLoading } from "@/helpers/warmup"
 
 // A portfolio portal standing permanently in the island scene at a hotspot's
 // viewpoint, with a carved frame around it so it reads as something built
@@ -273,9 +274,19 @@ export function HotspotPortal({ position, rotation, id, name, author, bg, sleepB
   // so not drawing its contents while it is dark is invisible and nearly free.
   // Tied to the light's own ramp rather than to `interactive` so the contents
   // outlast the fade-down and nothing pops out mid-dim.
-  const [roomAwake, setRoomAwake] = useState(false)
+  //
+  // HIDDEN, NOT UNMOUNTED. Mounting them on arrival meant loading them on
+  // arrival, and with nothing in between to catch it the wait went all the way
+  // up to the one Suspense round the island: the whole world went black until
+  // the racetrack had downloaded. They are mounted from the start now, so the
+  // loading screen covers it, behind a boundary of their own.
+  const contents = useRef<THREE.Group>(null)
+  const awake = useRef(false)
+  const resting = useCallback(() => !awake.current, [])
   /** Seconds the camera has been stopped here, and where it was last frame. */
   const settled = useRef(0)
+  /** You have been inside, and have not travelled on since. */
+  const visited = useRef(false)
   const lastCameraPosition = useMemo(() => new THREE.Vector3(), [])
   const hasLastPosition = useRef(false)
 
@@ -325,8 +336,11 @@ export function HotspotPortal({ position, rotation, id, name, author, bg, sleepB
     settled.current = Math.max(0, settled.current + (here && atRest ? step : -step * SETTLE_DECAY))
 
     // `open` short-circuits the beat: you are not approaching the room, you
-    // are standing in it.
-    const target = open || settled.current >= ARRIVED_BEAT ? 1 : 0
+    // are standing in it. And having stood in it, the light stays on until you
+    // go somewhere else. Stepping back out is movement, so it used to count as
+    // leaving: the room went dark behind you, then lit again when you stopped.
+    visited.current = open || (visited.current && interactive)
+    const target = visited.current || settled.current >= ARRIVED_BEAT ? 1 : 0
     if (prefersReducedMotion()) {
       // The journey spring already snaps under this setting; a 1.5s swell
       // would be the only thing left drifting.
@@ -338,9 +352,8 @@ export function HotspotPortal({ position, rotation, id, name, author, bg, sleepB
     }
 
     const v = live.current.value
-    // Flips at most twice per visit, so this is not a per-frame setState.
-    const shouldBeAwake = open || interactive || v > 0.001
-    if (shouldBeAwake !== roomAwake) setRoomAwake(shouldBeAwake)
+    awake.current = open || interactive || v > 0.001
+    if (contents.current) contents.current.visible = awake.current
     if (group.current) {
       const breathe = 1 + v * BREATHE_AMOUNT * Math.sin(state.clock.elapsedTime * BREATHE_SPEED + phase)
       group.current.scale.setScalar(breathe)
@@ -362,7 +375,7 @@ export function HotspotPortal({ position, rotation, id, name, author, bg, sleepB
       rotation={rotation}
     >
       <CarvedFrame width={PORTAL_WIDTH} height={PORTAL_HEIGHT} />
-      <Frame id={id} name={name} author={author} bg={bg} interactive={interactive}>
+      <Frame id={id} name={name} author={author} bg={bg} interactive={interactive} resting={resting}>
         {/* Inside <MeshPortalMaterial>, so these belong to the portal's own
             scene rather than to the island. */}
         <PortalRoom id={id} live={live} bg={bg ?? PORTAL_DEFAULT_BG} sleepBg={sleepBg} />
@@ -371,7 +384,9 @@ export function HotspotPortal({ position, rotation, id, name, author, bg, sleepB
             goes through context instead -- an interior has to know whether it
             is a window or the whole screen. See helpers/portalLive.ts. */}
         <PortalLiveContext.Provider value={live}>
-          {roomAwake && children}
+          <group ref={contents} visible={false}>
+            <Suspense fallback={<StillLoading />}>{children}</Suspense>
+          </group>
         </PortalLiveContext.Provider>
       </Frame>
     </group>

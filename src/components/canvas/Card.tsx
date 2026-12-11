@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import {  useCallback, useEffect, useRef, useState } from 'react'
 import { useFrame, extend, type ThreeEvent, type ThreeElements } from '@react-three/fiber'
-import { MeshPortalMaterial, Text} from '@react-three/drei'
+import { Text } from '@react-three/drei'
 import { useRoute, useLocation } from 'wouter'
 import { easing, geometry } from 'maath'
 import { suspend } from 'suspend-react'
 import { LONG_PRESS_MS, LONG_PRESS_SLOP_PX } from '@/helpers/hints'
+import { PortalMaterial, type PortalHandle } from '@/components/canvas/PortalMaterial'
 import { useCoarsePointer } from '@/helpers/useCoarsePointer'
 import { useCursorHover } from '@/helpers/useCursorHover'
 import { MAGNETIC_RADIUS, MAGNETIC_SNAP_RADIUS, registerMagneticTarget, type MagneticTarget } from '@/helpers/cursor'
@@ -44,19 +45,16 @@ export type FrameProps = {
    *  something else entirely -- each card there IS a project, so entering one
    *  should go to that project's page rather than open a window onto it. */
   onEnter?: () => void
+  /** Whether the room is dark and empty right now. See PortalMaterial. */
+  resting?: () => boolean
   children?: React.ReactNode
   // `id` is omitted from the group props deliberately: Object3D already has a
   // numeric `id`, and intersecting it with our string one collapses to `never`.
 } & Omit<ThreeElements['group'], 'children' | 'id'>
 
-/** drei's own ref type for MeshPortalMaterial. Taken from the component rather
- *  than hand-written: the material carries required props (`resolution`,
- *  `blur`) that a hand-rolled intersection turns into a type error at the JSX
- *  site, which is how the first attempt at this went wrong. */
-type PortalMaterial = React.ComponentRef<typeof MeshPortalMaterial>
-
-export default function Frame({ id, name: _name, author, bg = '#f0f0f0', width = WIDTH * 1.5, height = GOLDEN_RATIO * 1.5, interactive = true, onEnter, children, ...props }: FrameProps) {
-  const portal = useRef<PortalMaterial>(null)
+export default function Frame({ id, name: _name, author, bg = '#f0f0f0', width = WIDTH * 1.5, height = GOLDEN_RATIO * 1.5, interactive = true, onEnter, resting, children, ...props }: FrameProps) {
+  const portal = useRef<PortalHandle>(null)
+  const pane = useRef<THREE.Mesh>(null)
   const [, setLocation] = useLocation()
   const [, params] = useRoute('/item/:id')
   const [hovered, hover] = useState(false)
@@ -160,6 +158,7 @@ export default function Frame({ id, name: _name, author, bg = '#f0f0f0', width =
         {author}
       </Text>
       <mesh
+        ref={pane}
         name={id}
         {...holdHandlers}
         onDoubleClick={interactive ? (e) => (e.stopPropagation(), enter(e.object.name)) : undefined}
@@ -169,15 +168,10 @@ export default function Frame({ id, name: _name, author, bg = '#f0f0f0', width =
         onPointerOut={() => hover(false)}
       >
         <boxGeometry args={[width, height, 0.1]} />
-        {/* blur and resolution restate drei's own runtime defaults (0 and 512).
-            They are optional in practice but REQUIRED by PortalProps, which
-            Omits them from portalMaterialImpl as required and then re-adds
-            them as optional -- an intersection that stays required. Stating
-            them changes nothing and satisfies the type. */}
-        <MeshPortalMaterial ref={portal} events={params?.id === id} side={THREE.DoubleSide} blur={0} resolution={512}>
+        <PortalMaterial ref={portal} mesh={pane} events={params?.id === id} side={THREE.DoubleSide} resting={resting}>
           <color attach="background" args={[bg]} />
           {children}
-        </MeshPortalMaterial>
+        </PortalMaterial>
       </mesh>
     </group>
   )

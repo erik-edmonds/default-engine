@@ -14113,7 +14113,8 @@
                     (f = t.dropColor.img),
                     (h = t.dropAlpha.img),
                     (A = document.querySelector("#bg-canvas")),
-                    (e = window.devicePixelRatio),
+                    // PATCHED -- see RainScene.jsx.
+                    (e = Math.min(window.devicePixelRatio, 1.5)),
                     (A.width = window.innerWidth * e),
                     (A.height = window.innerHeight * e),
                     ((_ = new o.default(
@@ -14140,7 +14141,8 @@
                       brightness: 1.04,
                       alphaMultiply: 10,
                       alphaSubtract: 3,
-                      minRefraction: 128,
+                      minRefraction: 128 * (e / window.devicePixelRatio),
+                      maxRefraction: 512 * (e / window.devicePixelRatio),
                     })),
                     (window.__rainRenderer = g),
                     (window.__rainFgCanvas = d),
@@ -14322,6 +14324,10 @@
                         this.draw();
                     },
                     draw: function () {
+                      // PATCHED -- see RainScene.jsx. Dry: keep the loop, skip
+                      // the work.
+                      if (window.__rainDry)
+                        return void requestAnimationFrame(this.draw.bind(this));
                       this.gl.useProgram(this.programWater),
                         this.gl.createUniform(
                           "2f",
@@ -14771,6 +14777,10 @@
                         (this.drops = i);
                     },
                     update: function () {
+                      if (window.__rainDry)
+                        return void requestAnimationFrame(
+                          this.update.bind(this)
+                        );
                       this.clearCanvas();
                       var t = Date.now();
                       null == this.lastRender && (this.lastRender = t);

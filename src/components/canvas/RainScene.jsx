@@ -4,10 +4,13 @@ import { useEffect } from "react";
 import { useAtomValue } from "jotai";
 import { raining } from "@/helpers/StateProvider";
 
+/** The canvas's own opacity transition, below. */
+const FADE_MS = 2500;
+
 export default function RainScene() {
   const isRaining = useAtomValue(raining);
 
-  // Two patches live in public/scripts/raindrop.js, both commented there:
+  // Four patches live in public/scripts/raindrop.js, all commented there:
   //  - premultipliedAlpha:false on its WebGL context. Its shader's blend()
   //    divides the colour back out by alpha, so it emits STRAIGHT alpha, but
   //    the context defaulted to premultiplied -- the compositor then drew each
@@ -16,6 +19,11 @@ export default function RainScene() {
   //    exactly where the drop was most transparent.
   //  - the renderer instance and its foreground canvas stashed on window, for
   //    the live-scene refresh below.
+  //  - both of its loops check window.__rainDry and do nothing while it is
+  //    set. They have no stop of their own, so after the first shower they
+  //    went on drawing a full-screen sheet of glass at opacity 0, every frame,
+  //    for the rest of the visit.
+  //  - the glass is drawn at 1.5 pixels to the point at most. It is drops.
   useEffect(() => {
     if (document.querySelector("script[data-original-raindrop]")) return;
 
@@ -25,7 +33,7 @@ export default function RainScene() {
     // no-store, so 694KB crossed the wire uncached, through a Node function,
     // on every single visit. As a static asset it is edge-cached and
     // compressed like everything else.
-    script.src = "/scripts/raindrop.js?v=transparent-raindrops";
+    script.src = "/scripts/raindrop.js?v=dry";
     script.async = false;
     script.dataset.originalRaindrop = "true";
     document.body.appendChild(script);
@@ -35,6 +43,18 @@ export default function RainScene() {
     // React Strict Mode double-invokes effects on first mount in dev, and
     // without it that alone would load the 693KB bundle twice.
   }, []);
+
+  // Dry once the fade below has finished, and not before.
+  useEffect(() => {
+    if (isRaining) {
+      window.__rainDry = false;
+      return;
+    }
+    const dried = setTimeout(() => {
+      window.__rainDry = true;
+    }, FADE_MS);
+    return () => clearTimeout(dried);
+  }, [isRaining]);
 
   // The live-scene refresh that used to run here on a setInterval now lives in
   // canvas/RainRefraction.tsx, inside the frame loop. Reading the drawing

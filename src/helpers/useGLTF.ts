@@ -50,6 +50,12 @@ useGLTF.preload = useGLTFDrei.preload
 useGLTF.clear = useGLTFDrei.clear
 useGLTF.setDecoderPath = useGLTFDrei.setDecoderPath
 
+// Served from here rather than from Google's CDN, which is drei's default: one
+// less connection to open before the first model can be read. At module scope
+// because the preloads below every component run on import, and this module is
+// the first thing each of them imports.
+useGLTFDrei.setDecoderPath("/draco/")
+
 /** The same narrowing for `useGraph`, which the components that clone a scene
  *  with SkeletonUtils go through instead of reading `useGLTF().nodes`. */
 export function useGraph(object: THREE.Object3D): { nodes: Record<string, GltfMesh>; materials: Record<string, THREE.MeshStandardMaterial> } {
