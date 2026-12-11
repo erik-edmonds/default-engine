@@ -2,8 +2,8 @@
 
 import { useState } from "react"
 
-import { LiveCamera } from "@/app/detection/LiveCamera"
-import { RenderedDemo } from "@/app/detection/RenderedDemo"
+import { LiveCamera } from "@/app/projects/detection/LiveCamera"
+import { RenderedDemo } from "@/app/projects/detection/RenderedDemo"
 
 /** Two inputs, one pipeline.
  *

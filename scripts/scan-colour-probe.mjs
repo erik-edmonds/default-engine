@@ -100,7 +100,7 @@ await page.addInitScript(() => {
   }
 })
 
-await page.goto(`${BASE}/scan/autzen`, { waitUntil: 'load', timeout: 180000 })
+await page.goto(`${BASE}/projects/scan/autzen`, { waitUntil: 'load', timeout: 180000 })
 // Wait for real nodes, not merely for a canvas.
 await page.waitForFunction(() => (window.__gl?.info.render.points ?? 0) > 100000, null, { timeout: 120000 })
 await page.waitForTimeout(6000)

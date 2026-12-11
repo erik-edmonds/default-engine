@@ -58,7 +58,7 @@ export function CameraHotspot({
   pendingOffscreen,
   onOffscreen,
 }: {
-  /** Where this ring goes -- "Contact", "Models", "Donate", "Home". */
+  /** Where this ring goes -- "Mini-Game", "Projects", "Contact", "Home". */
   label: string
   /** All four labels show together for a beat when the markers first appear,
    *  so the map can be read once without hunting; after that they are

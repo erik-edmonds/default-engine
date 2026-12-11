@@ -6,8 +6,12 @@ import {
   LENS_HEADER,
   LENS_OFFLINE_LINE,
   LENS_PANEL_GUTTER,
-  LENS_PANEL_LIFT,
-  LENS_PANEL_WIDTH,
+  LENS_PANEL_MAX_WIDTH,
+  LENS_PANEL_MIN_HEIGHT,
+  LENS_PANEL_MIN_WIDTH,
+  LENS_PANEL_VH,
+  LENS_PANEL_VH_PORTRAIT,
+  LENS_PANEL_VW,
   LENS_PLACEHOLDER,
   LENS_STARTERS,
   LENS_STATUS_LABEL,
@@ -20,24 +24,34 @@ import {
   failLensAnswer,
   finishLensAnswer,
   lensNode,
+  resetLensThread,
   startLensQuestion,
   useLensPanel,
 } from "@/helpers/lensPanel"
+import { usePortraitFrame } from "@/helpers/usePortraitFrame"
 import { askLens } from "@/lib/lens/ask"
 
 const FADE_MS = 220
 /** The frame's corner radius, in px of the panel's own box. */
-const RADIUS = 14
+const RADIUS = 16
 /** Stroke width of the frame, in the same units. */
-const STROKE = 1.25
+const STROKE = 1.5
+
+/** How close to the bottom the thread counts as "at the bottom".
+ *
+ *  Generous, because a scroll position is not exact: a mask, a fractional
+ *  line height and a sub-pixel device ratio all leave a pixel or two on the
+ *  clock when the list is scrolled as far as it goes. */
+const STICK_SLOP_PX = 24
 
 /** The gaps in the frame, as a dash pattern over a path normalised to 100.
  *
  *  `pathLength={100}` is what makes this work at any size: the browser scales
- *  the dash pattern to the real perimeter, so a tall answer and a one-line
- *  answer get gaps in the same PROPORTIONAL places rather than the pattern
- *  marching around the outline as the box grows. Hand-authored path segments
- *  would have had to be recomputed on every resize.
+ *  the dash pattern to the real perimeter, so a tall panel and a short one get
+ *  gaps in the same PROPORTIONAL places rather than the pattern marching
+ *  around the outline as the box grows. Hand-authored path segments would have
+ *  had to be recomputed on every resize -- and the panel is fluid now, so that
+ *  is every resize of the window.
  *
  *  Why gaps at all: an unbroken rounded rectangle is a card, and this is
  *  meant to read as an instrument putting up a readout. Breaking the outline
@@ -57,21 +71,25 @@ const TICK_OFFSET = -1.5
  *  gaps and its glow are drawn in SVG underneath, and everything anybody reads
  *  or types is ordinary DOM on top.
  *
- *  Position comes from LensAnchor, inside <Canvas>, which writes a transform
- *  onto the outer node every frame. This component owns only what the panel
- *  says and how it is laid out -- the same division of labour SceneHint and
- *  HintAnchor use.
+ *  Position AND ROOM come from LensAnchor, inside <Canvas>, which writes a
+ *  transform and three custom properties onto the outer node every frame. This
+ *  component owns only what the panel says and how it is laid out -- the same
+ *  division of labour SceneHint and HintAnchor use. In particular it does NOT
+ *  decide how far above the orb to sit: the orb's screen radius changes with
+ *  the window and with the portrait FOV swap, and only the camera knows it.
  */
 export function LensPanel() {
-  const { open, question, answer, status } = useLensPanel()
+  const { open, turns, status } = useLensPanel()
+  const portrait = usePortraitFrame()
   const nodeRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const abort = useRef<AbortController | null>(null)
   const [draft, setDraft] = useState("")
   /** The measured content box, which the SVG viewBox has to match or the
    *  frame stretches away from the thing it is framing. */
-  const [box, setBox] = useState({ w: LENS_PANEL_WIDTH, h: 120 })
+  const [box, setBox] = useState({ w: LENS_PANEL_MIN_WIDTH, h: 320 })
 
   // Always mounted, so the node LensAnchor writes to is stable for the life of
   // the page and there is no frame where a projected transform lands nowhere.
@@ -83,9 +101,10 @@ export function LensPanel() {
     }
   }, [])
 
-  // The frame follows the content. An answer streaming in grows the box a
-  // line at a time, and a fixed viewBox would either clip it or leave the
-  // outline floating away from the text.
+  // The frame follows the box. It is a fixed height now rather than one that
+  // grows per chunk, but the WIDTH is fluid and the height is capped by a
+  // measurement the camera makes every frame, so the observer still earns its
+  // place.
   useEffect(() => {
     const el = boxRef.current
     if (!el) return
@@ -132,6 +151,35 @@ export function LensPanel() {
     return () => cancelAnimationFrame(frame)
   }, [open])
 
+  // Keep the thread at the bottom as an answer streams -- but only if the
+  // visitor had it there. Scrolling up to re-read something while she is
+  // still typing must not be undone by the next chunk.
+  //
+  // THE DECISION IS TAKEN ON SCROLL, NOT ON RENDER, and that distinction is
+  // the whole of it. Measuring the distance to the bottom inside the effect
+  // measures it AFTER the new turn is already laid out, so the test is
+  // really "is the new content shorter than the slop" -- which is true on a
+  // tall panel and false on a short one. Measured: at 844x390 the list is
+  // 139px and `startLensQuestion` appends two bubbles at once, so the first
+  // question pushed the distance past the slop and the thread never
+  // followed an answer again.
+  //
+  // A scroll listener has none of that trouble: it fires for the visitor's
+  // own scrolling and for the writes below alike, and it reads a layout that
+  // has settled.
+  const stick = useRef(true)
+  const onThreadScroll = useCallback(() => {
+    const el = listRef.current
+    if (!el) return
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_SLOP_PX
+  }, [])
+
+  useEffect(() => {
+    const el = listRef.current
+    if (!el || !stick.current) return
+    el.scrollTop = el.scrollHeight
+  }, [turns])
+
   // Escape closes, from anywhere. A panel with a focused input swallows most
   // keys, so this is bound to the window rather than to the panel.
   useEffect(() => {
@@ -147,11 +195,29 @@ export function LensPanel() {
   // tested against the card's own bounds rather than relying on the card
   // stopping propagation: the scene is a canvas that handles its own pointer
   // events, so there is no bubbling path from it to here to intercept.
+  //
+  // THE ORB IS EXEMPT, and has to be. The orb toggles the panel, so without
+  // this the press closed her and the click behind it reopened her -- a
+  // control that visibly did nothing. The orb is not a DOM node and cannot be
+  // `contains`-tested, so it is tested as the circle LensAnchor measures:
+  // `--lens-orb-r` around the node's own transform origin, which IS the orb's
+  // screen position.
   useEffect(() => {
     if (!open) return
     const onDown = (event: PointerEvent) => {
       const card = boxRef.current
       if (card && event.target instanceof Node && card.contains(event.target)) return
+      const node = nodeRef.current
+      if (node) {
+        const origin = node.getBoundingClientRect()
+        const radius = parseFloat(getComputedStyle(node).getPropertyValue("--lens-orb-r")) || 0
+        const dx = event.clientX - origin.left
+        const dy = event.clientY - origin.top
+        // A little slop past the drawn edge: the orb glows, and a press on
+        // the bloom is a press on the orb as far as anybody looking at it is
+        // concerned.
+        if (radius > 0 && dx * dx + dy * dy <= (radius + 8) * (radius + 8)) return
+      }
       closeLensPanel()
     }
     window.addEventListener("pointerdown", onDown, true)
@@ -166,6 +232,13 @@ export function LensPanel() {
     abort.current?.abort()
     abort.current = null
   }, [open])
+
+  // A fresh open, or a cleared thread, starts at the bottom again -- the
+  // visitor's last scroll position belonged to a conversation that is no
+  // longer on screen.
+  useEffect(() => {
+    if (open && turns.length === 0) stick.current = true
+  }, [open, turns.length])
 
   // And on unmount, for the same reason.
   useEffect(() => () => abort.current?.abort(), [])
@@ -191,8 +264,9 @@ export function LensPanel() {
     }
   }, [])
 
-  const asked = question !== null
+  const asked = turns.length > 0
   const dot = status === "offline" ? OPTICS_BRACKET_COLOR : OPTICS_CLASS_COLOR.object
+  const vh = portrait ? LENS_PANEL_VH_PORTRAIT : LENS_PANEL_VH
 
   return (
     <div
@@ -213,12 +287,22 @@ export function LensPanel() {
           style={{
             position: "absolute",
             // Above the orb, centred on it. translate is in the element's own
-            // percentages, so this stays correct as the panel grows.
+            // percentages, so this stays correct at any width.
             left: 0,
-            bottom: LENS_PANEL_LIFT,
+            // --lens-clear is the orb's measured screen RADIUS plus a gap,
+            // pushed further up if the on-screen keyboard would otherwise
+            // cover the lower edge. The fallback is only ever used for the
+            // frames before the first measurement lands.
+            bottom: "var(--lens-clear, 60px)",
             transform: "translateX(-50%)",
-            width: `min(${LENS_PANEL_WIDTH}px, calc(100vw - ${LENS_PANEL_GUTTER * 2}px))`,
-            padding: "12px 14px 10px",
+            width: `min(clamp(${LENS_PANEL_MIN_WIDTH}px, ${LENS_PANEL_VW}vw, ${LENS_PANEL_MAX_WIDTH}px), calc(100vw - ${LENS_PANEL_GUTTER * 2}px))`,
+            // The share of the window it wants, never more than the room that
+            // actually exists above the orb, never less than enough to be a
+            // panel at all.
+            height: `max(${LENS_PANEL_MIN_HEIGHT}px, min(${vh}vh, var(--lens-room, ${vh}vh)))`,
+            display: "flex",
+            flexDirection: "column",
+            padding: "16px 18px 14px",
             opacity: open ? 1 : 0,
             transition: `opacity ${FADE_MS}ms ease`,
             background: "rgba(0,0,0,0.55)",
@@ -234,25 +318,41 @@ export function LensPanel() {
           <FrameSvg width={box.w} height={box.h} />
 
           {/* ---- header: the label, and the state ---- */}
-          <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <span
-              className="font-semibold uppercase"
-              style={{ fontSize: 10, letterSpacing: "0.08em", color: "rgba(255,255,255,0.55)" }}
+          <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flex: "0 0 auto" }}>
+            {/* A control, not a caption. It said "New Chat" over a panel that
+                kept one exchange, which was true by accident; over a thread
+                that accumulates, clearing the thread is the only thing those
+                two words could honestly mean. Disabled while empty so it
+                never looks like it has failed to do anything. */}
+            <button
+              type="button"
+              onClick={() => asked && resetLensThread()}
+              disabled={!asked}
+              className="font-semibold uppercase lens-reset"
+              style={{
+                fontSize: 10,
+                letterSpacing: "0.08em",
+                color: "rgba(255,255,255,0.55)",
+                background: "none",
+                border: "none",
+                padding: 0,
+                cursor: asked ? "pointer" : "default",
+              }}
             >
               {LENS_HEADER}
-            </span>
+            </button>
             <span
               className="font-semibold uppercase"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
-                fontSize: 9.5,
+                fontSize: 10,
                 letterSpacing: "0.08em",
                 color: "rgba(255,255,255,0.6)",
                 background: "rgba(255,255,255,0.06)",
                 borderRadius: 999,
-                padding: "3px 8px 3px 7px",
+                padding: "3px 9px 3px 8px",
               }}
             >
               <span
@@ -278,31 +378,73 @@ export function LensPanel() {
             style={{
               position: "relative",
               height: 1,
-              margin: "9px 0 11px",
+              margin: "10px 0 12px",
+              flex: "0 0 auto",
               background: `linear-gradient(90deg, transparent, ${OPTICS_WAVE_COLOR}55 22%, ${OPTICS_WAVE_COLOR}55 78%, transparent)`,
             }}
           />
 
           {/* ---- the conversation ---- */}
-          <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: 8 }}>
-            {asked && (
-              <Bubble side="right">{question}</Bubble>
-            )}
-            {answer ? (
-              <Bubble side="left">{answer}</Bubble>
-            ) : status === "thinking" ? (
-              <Bubble side="left">
-                <span style={{ display: "inline-flex", gap: 4, alignItems: "center", height: 12 }}>
-                  <Dot delay={0} />
-                  <Dot delay={0.16} />
-                  <Dot delay={0.32} />
-                  <Dot delay={0.48} />
-                </span>
+          {/* `minHeight: 0` is load-bearing, not tidying: a flex child's
+              default min-height is its content, so without it the list
+              refuses to shrink and pushes the input row out through the
+              bottom of the frame instead of scrolling.
+
+              `overscrollBehavior: contain` keeps a flick that runs off the
+              end of the thread from scrolling the page behind the canvas.
+
+              The mask fades the top and bottom few pixels, so text clipped by
+              the scroll edge reads as "there is more" rather than as a
+              rendering fault. */}
+          <div
+            ref={listRef}
+            onScroll={onThreadScroll}
+            className="lens-thread"
+            style={{
+              position: "relative",
+              flex: "1 1 auto",
+              minHeight: 0,
+              overflowY: "auto",
+              overscrollBehavior: "contain",
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            {/* `marginTop: auto` is what makes this read as a chat rather
+                than as a document.
+                ------------------------------------------------------------
+                The panel is a fixed height now, so a short thread left the
+                bubbles pinned to the top with a void between them and the
+                input -- the opposite of every messaging UI, where the
+                conversation sits ON the thing you type into and grows
+                upward.
+
+                An auto margin rather than `justify-content: flex-end` on the
+                scroll box: flex-end on a scroll container pushes overflow
+                out through the TOP, where no browser lets you scroll back to
+                it. The auto margin resolves to zero the moment the content
+                is taller than the box, so it gets both cases right. */}
+            <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 9 }}>
+            {turns.map((turn, i) => (
+              <Bubble key={i} side={turn.role === "visitor" ? "right" : "left"}>
+                {turn.text ? (
+                  turn.text
+                ) : (
+                  // An assistant turn with no text yet IS the typing state --
+                  // a real position in the thread rather than a separate
+                  // flag that has to be kept in step with one.
+                  <span style={{ display: "inline-flex", gap: 4, alignItems: "center", height: 13 }}>
+                    <Dot delay={0} />
+                    <Dot delay={0.16} />
+                    <Dot delay={0.32} />
+                    <Dot delay={0.48} />
+                  </span>
+                )}
               </Bubble>
-            ) : null}
+            ))}
 
             {!asked && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
                 {LENS_STARTERS.map((starter) => (
                   <button
                     key={starter}
@@ -310,13 +452,13 @@ export function LensPanel() {
                     onClick={() => ask(starter)}
                     className="font-semibold uppercase lens-starter"
                     style={{
-                      fontSize: 9.5,
+                      fontSize: 10,
                       letterSpacing: "0.08em",
                       color: "rgba(255,255,255,0.68)",
                       background: "rgba(255,255,255,0.05)",
                       border: "none",
                       borderRadius: 3,
-                      padding: "6px 9px",
+                      padding: "7px 10px",
                       cursor: "pointer",
                       textAlign: "left",
                     }}
@@ -326,11 +468,12 @@ export function LensPanel() {
                 ))}
               </div>
             )}
+            </div>
           </div>
 
           {/* ---- the input ---- */}
           <form
-            style={{ position: "relative", marginTop: 11, display: "flex", alignItems: "center" }}
+            style={{ position: "relative", marginTop: 12, display: "flex", alignItems: "center", flex: "0 0 auto" }}
             onSubmit={(event) => {
               event.preventDefault()
               ask(draft)
@@ -351,7 +494,7 @@ export function LensPanel() {
                 outline: "none",
                 color: "rgba(255,255,255,0.92)",
                 caretColor: OPTICS_BRACKET_COLOR,
-                fontSize: 13,
+                fontSize: 14,
                 padding: "2px 0",
               }}
             />
@@ -368,16 +511,20 @@ export function LensPanel() {
  *  The frame around them is already the container, and two bordered boxes
  *  inside a bordered box is exactly the habit CLAUDE.md names. The corner
  *  that points at its own side stays square, which is the oldest trick in
- *  messaging UI for saying who is talking without writing it down. */
+ *  messaging UI for saying who is talking without writing it down.
+ *
+ *  78%, not 86%: the panel is a good deal wider than it was, and a wider
+ *  column wants a SHORTER measure, not a longer one -- past about 75
+ *  characters the eye starts losing the beginning of the next line. */
 function Bubble({ side, children }: { side: "left" | "right"; children: React.ReactNode }) {
   const mine = side === "right"
   return (
-    <div style={{ display: "flex", justifyContent: mine ? "flex-end" : "flex-start" }}>
+    <div style={{ display: "flex", justifyContent: mine ? "flex-end" : "flex-start", flex: "0 0 auto" }}>
       <div
         style={{
-          maxWidth: "86%",
-          padding: "7px 10px",
-          fontSize: 13,
+          maxWidth: "78%",
+          padding: "8px 11px",
+          fontSize: 14,
           lineHeight: 1.5,
           color: mine ? "rgba(255,255,255,0.78)" : "rgba(255,255,255,0.93)",
           background: mine ? `${OPTICS_BRACKET_COLOR}24` : `${OPTICS_WAVE_COLOR}1f`,

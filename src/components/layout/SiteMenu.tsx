@@ -5,6 +5,7 @@ import { createPortal } from "react-dom"
 import { useAtomValue } from "jotai"
 
 import { ACHIEVEMENTS } from "@/config/achievements"
+import { ABOUT_PARAGRAPHS } from "@/config/portals"
 import { achievementProgress, useAchievementCount } from "@/helpers/achievements"
 
 /** The tabs, in order, each with the picture that stands beside it.
@@ -14,13 +15,13 @@ import { achievementProgress, useAchievementCount } from "@/helpers/achievements
  *  what the reference does and what makes the modal read as a place rather
  *  than a settings dialog.
  *
- *  The files are frames of this island, captured from the running scene by
- *  scripts/captureMenuShots.mjs -- a menu that shows you the thing you are
- *  standing in. */
+ *  The files are frames of this island, captured from the running scene at
+ *  560x723 -- a menu that shows you the thing you are standing in. */
 const TABS = [
   { id: "settings", glyph: "⚙", label: "Settings", shot: "/images/menu/settings.jpg" },
   { id: "achievements", glyph: "★", label: "Achievements", shot: "/images/menu/achievements.jpg" },
   { id: "help", glyph: "?", label: "How this works", shot: "/images/menu/help.jpg" },
+  { id: "about", glyph: "i", label: "About me", shot: "/images/menu/about.jpg" },
 ] as const
 type TabId = (typeof TABS)[number]["id"]
 
@@ -39,8 +40,8 @@ const TIPS: { title: string; body: string }[] = [
     body: "Four rings mark the places you can stand. Click one and the camera flies there. On a phone, scroll instead — the rail on the right jumps straight to a destination.",
   },
   {
-    title: "The three windows",
-    body: "Three portals stand around the island. Double-click one to step through it, or press and hold on a touchscreen.",
+    title: "The two windows",
+    body: "Two portals stand around the island. Double-click one to step through it, or press and hold on a touchscreen.",
   },
   {
     title: "Things that react",
@@ -231,6 +232,7 @@ function MenuModal({
               {tab === "settings" && <SettingsTab soundToggle={soundToggle} />}
               {tab === "achievements" && <AchievementsTab found={found} total={total} />}
               {tab === "help" && <HelpTab />}
+              {tab === "about" && <AboutTab />}
             </div>
           </div>
         </div>
@@ -315,6 +317,19 @@ function AchievementsTab({ found, total }: { found: number; total: number }) {
           )
         })}
       </ul>
+    </>
+  )
+}
+
+function AboutTab() {
+  return (
+    <>
+      <h2 className="menu-title">About me</h2>
+      <div className="menu-about">
+        {ABOUT_PARAGRAPHS.map((paragraph) => (
+          <p key={paragraph}>{paragraph}</p>
+        ))}
+      </div>
     </>
   )
 }

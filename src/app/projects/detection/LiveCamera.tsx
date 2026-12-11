@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { ArLayer } from "@/app/detection/ArLayer"
+import { ArLayer } from "@/app/projects/detection/ArLayer"
 import { SceneFallback } from "@/components/layout/SceneFallback"
 import { FrameTimes } from "@/helpers/frameStats"
 import { useCamera, useCameraAvailability } from "@/helpers/useCamera"

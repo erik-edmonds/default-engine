@@ -106,14 +106,6 @@ function PointCloudInterior({ count = 1400, accent = '#8fd4ff' }: { count?: numb
  *  WaterInterior.tsx. */
 const WaterInterior = lazy(() => import("@/components/canvas/WaterInterior"))
 
-/** Lazy for the same reason WaterInterior is, and one more.
- *
- *  phone.glb is 0.57 MB and Phone.tsx deliberately does not preload it at
- *  module scope, so a static import here would be the thing that pulls it into
- *  the island's first paint -- the exact trap WaterInterior.tsx documents.
- *  Behind React.lazy the fetch starts when this portal's room first wakes. */
-const PhoneInterior = lazy(() => import("@/components/canvas/PhoneInterior"))
-
 /** The avatar that is stood on the island outside.
  *
  *  Its own clone of the cached scene, which is now all this needs to be.
@@ -551,9 +543,7 @@ function VrInterior() {
           and it was wrong twice over: gated on `open`, so it appeared only
           when the DOM caption behind it already said the same thing, and at
           this framing the two landed on top of each other. A destination
-          belongs in HTML anyway, where it is focusable and screen-readable;
-          the copy that varies with headset support lives in
-          PortalDestination's `scan` branch. */}
+          belongs in HTML anyway, where it is focusable and screen-readable. */}
     </group>
   )
 }
@@ -570,12 +560,5 @@ export function PortalInterior({ kind, accent, count, open }: { kind: PortalInte
     )
   }
   if (kind === "vr") return <VrInterior />
-  if (kind === "phone") {
-    return (
-      <Suspense fallback={null}>
-        <PhoneInterior />
-      </Suspense>
-    )
-  }
   return <AvatarInterior />
 }

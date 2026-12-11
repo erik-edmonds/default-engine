@@ -4,7 +4,7 @@
  *  for the whole app, and a second import bundles the entire framework again.
  *  This file used to be the Next.js starter's globals, sitting at the
  *  portfolio root imported by nothing, next to a duplicate of itself under
- *  driving/. It is the shared stylesheet now, imported by app/(work)/layout.tsx.
+ *  driving/. It is the shared stylesheet now, imported by app/projects/(work)/layout.tsx.
  *
  *  THESE PAGES ARE THE QUIET HALF OF THE SITE. The island is the thing people
  *  remember; this is where someone who is considering hiring Erik goes to
@@ -161,6 +161,16 @@
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--pf-line);
+}
+
+/* A titled run of rows. The heading is what the list hangs from, so the list
+   gives up the gap it carries when it stands alone under a page title. */
+.pf-group {
+  margin-top: 56px;
+}
+
+.pf-group .pf-list {
+  margin-top: 0;
 }
 
 /* The row IS the link, so the whole band is the target rather than four

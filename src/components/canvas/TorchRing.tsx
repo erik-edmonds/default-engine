@@ -5,6 +5,7 @@ import * as THREE from "three"
 import { useFrame } from "@react-three/fiber"
 
 import { Torch } from "@/components/models/Torch"
+import { stageRun } from "@/helpers/stage"
 import { TORCH_FLAME_HEIGHT, TORCH_SCALE, TORCH_SITES } from "@/config/torches"
 
 /** How bright each torch's own light gets, against the campfire's.
@@ -58,10 +59,12 @@ export function TorchRing({
   const lights = useRef<THREE.Group>(null)
 
   useFrame(() => {
-    if (litRef.current !== lit) setLit(litRef.current)
+    // Out, on the stage: a flame lights itself.
+    const burning = litRef.current && stageRun.dim < 0.5
+    if (burning !== lit) setLit(burning)
     const group = lights.current
     if (!group) return
-    const intensity = glowRef.current * TORCH_GLOW_SHARE
+    const intensity = glowRef.current * TORCH_GLOW_SHARE * (1 - stageRun.dim)
     for (const child of group.children) {
       const light = child as THREE.PointLight
       if (!light.isPointLight) continue

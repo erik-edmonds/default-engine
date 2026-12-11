@@ -46,15 +46,52 @@ export const LENS_STARTERS = [
   "What did he do at PowerPollen?",
 ] as const
 
-/** How wide the panel gets on a roomy viewport, in px. Narrow on purpose: it
- *  hangs over a 3D scene that is the actual content of the page, and a chat
- *  column reads better short-lined anyway. */
-export const LENS_PANEL_WIDTH = 360
+/* ---------------------------------------------------------------------------
+   SIZE.
+
+   Fluid, not fixed. One width expression covers every viewport, because the
+   phone case falls out of the clamp's floor meeting the gutter:
+
+     min(clamp(MIN, VW, MAX), 100vw - 2 * GUTTER)
+
+   1920 -> 820 (ceiling) | 1440 -> 634 | 1024 -> 480 (floor) | 393 -> 361.
+   --------------------------------------------------------------------------- */
+
+/** Floor. Below this the chat stops being a chat and becomes a column of
+ *  two-word lines. */
+export const LENS_PANEL_MIN_WIDTH = 480
+
+/** The share of the window the panel takes while there is room for it. */
+export const LENS_PANEL_VW = 44
+
+/** Ceiling. A chat column keeps reading well up to about this; past it the
+ *  eye loses the start of the next line. */
+export const LENS_PANEL_MAX_WIDTH = 820
 
 /** The gutter kept either side on a phone, matching the rest of the site's
  *  16px edge. */
 export const LENS_PANEL_GUTTER = 16
 
-/** How far above the orb the panel's lower edge floats, in px. Enough to clear
- *  the orb's bloom without reading as detached from it. */
-export const LENS_PANEL_LIFT = 26
+/** How tall the panel gets, as a share of the viewport. The real height is
+ *  this capped by `--lens-room`, which LensAnchor measures -- the space that
+ *  actually exists between the orb and the top of the window. */
+export const LENS_PANEL_VH = 64
+
+/** Portrait gets a little more: the orb is smaller there (the FOV swaps to
+ *  72 and its screen radius drops by a third), so there is more room above
+ *  it, and a narrow column needs the height to hold the same words. */
+export const LENS_PANEL_VH_PORTRAIT = 68
+
+/** Floor, for a landscape phone where `--lens-room` is genuinely tiny. Below
+ *  this the header and the input alone fill the frame. */
+export const LENS_PANEL_MIN_HEIGHT = 240
+
+/** The gap left between the orb's EDGE and the panel's lower edge, in px.
+ *
+ *  Measured from the edge, not the centre -- which is what the constant it
+ *  replaced got wrong. 26px above the orb's CENTRE put the panel 19px INSIDE
+ *  an orb whose screen radius is about 45px on a 900px-tall desktop, and the
+ *  radius is not a constant: it changes with the window, and portrait swaps
+ *  the FOV out from under it. LensAnchor computes the radius per frame and
+ *  adds this. */
+export const LENS_PANEL_CLEARANCE = 14

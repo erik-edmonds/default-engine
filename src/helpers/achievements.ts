@@ -7,7 +7,7 @@ import { ACHIEVEMENTS, achievementById, type AchievementId } from "@/config/achi
 /** How far along each achievement is, this visit.
  *
  *  A COUNT PER ACHIEVEMENT, not a set of finished ones. Most are 1-of-1 and
- *  a set would have done, but "visit all three portals" has to be able to
+ *  a set would have done, but "visit both portals" has to be able to
  *  say 2/3 -- a half-finished achievement that looks identical to an
  *  untouched one is the thing progress bars exist to fix.
  *

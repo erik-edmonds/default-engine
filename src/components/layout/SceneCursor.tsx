@@ -327,7 +327,8 @@ export function SceneCursor() {
 
     // Capture phase on window: the pointer spends most of its time over the
     // r3f canvas, which handles pointer events itself and can stop them
-    // propagating. Same reasoning as page.tsx's InteractionHint dismissal.
+    // propagating. Same reasoning as IslandExperience's `hasInteracted`
+    // listener.
     const capture = { capture: true, passive: true } as const
 
     const onDown = () => { pointerState.down = true }

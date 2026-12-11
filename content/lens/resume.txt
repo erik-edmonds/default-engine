@@ -1,6 +1,6 @@
-Erik Edmonds
+# Erik Edmonds
 Applied Computer Vision & Perception Engineer
-Chicago, IL 60657 · erikedmonds2019@u.northwestern.edu · +1 (312) 681-7131
+Chicago, IL 60657 · erikedmonds2019@u.northwestern.edu
 erikedmonds.com · github.com/erik-edmonds · Authorized to work in the US for any employer
 
 SUMMARY
@@ -12,7 +12,7 @@ calibration (stereo cameras, LiDAR, radar, IMU, GPS-RTK); and large-scale data p
 
 EXPERIENCE
 Senior Computer Vision Engineer
-PowerPollen Inc. · Waterloo, IA
+## PowerPollen Inc. · · Waterloo, IA
 
 Sep 2023 – Apr 2026
 

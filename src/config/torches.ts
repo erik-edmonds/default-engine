@@ -91,10 +91,10 @@ export const TORCH_SITES: TorchSite[] = [
   // at 1.51.
   { island: "left-tree", portal: "01", position: [-17.94, 1.51, -11.85], rotationY: 1.3745 - Math.PI / 12 },
 
-  // The moon island -- portal 02, the globe. Screen x 1029 against a portal
-  // ending at 936, on a shelf measured at 5.42 -- above the portal's own
-  // base, so the torch stands in front of the frame's buried lower half.
-  { island: "moon-island", portal: "02", position: [11.27, 5.42, -18.6], rotationY: -0.4255 - Math.PI / 12 },
+  // The moon island. Portal 02 is gone from here and the contact hologram
+  // stands in its place (config/contact.ts); the torch stayed, on a shelf of
+  // rock measured at 5.42, to the hologram's right as you face it.
+  { island: "moon-island", portal: "none -- the contact hologram", position: [11.27, 5.42, -18.6], rotationY: -0.4255 - Math.PI / 12 },
 
   // The big upper island -- portal 03, the mini-game. Screen x 1088 against
   // a portal ending at 858.

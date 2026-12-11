@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { Suspense, useEffect, useRef, useState } from "react"
 import { ISLAND_ROTATION_Y } from "@/config/positions"
 import * as THREE from "three"
 import { Bvh } from "@react-three/drei"
@@ -6,10 +6,9 @@ import { registerCursorSurface } from "@/helpers/cursor"
 
 import { Clouds } from "@/components/canvas/Sky"
 import { Merged } from "@/components/models/MergedScene"
-import type { TimeOfDay } from "@/components/canvas/environmentPresets"
 import { ringClouds, CLOUD_RING_LOW, CLOUD_RING_HIGH } from "@/config/store"
 import { Pokeball, type PokeballHandle } from "@/components/models/Pokeball"
-import { Waterfall } from "@/components/models/Waterfall"
+import { WaterfallFoam } from "@/components/models/Waterfall"
 import { Charizard } from "@/components/models/Charizard"
 import { PalmTree } from "@/components/models/PalmTree"
 import { Guitar } from "@/components/models/Guitar"
@@ -23,9 +22,10 @@ import { useAtomValue } from "jotai"
 import { Sign } from "@/components/models/Sign"
 import { Hologram } from "@/components/models/Hologram"
 import { opticsRun } from "@/helpers/optics"
-import { openLensPanel } from "@/helpers/lensPanel"
+import { toggleLensPanel } from "@/helpers/lensPanel"
 import { OpticsPulse } from "@/components/canvas/OpticsPulse"
 import { DetectionBrackets } from "@/components/canvas/DetectionBrackets"
+import { ContactHologram } from "@/components/canvas/ContactHologram"
 
 /** Module scope, so the identity is stable for the session. The beacon
  *  re-registers its magnetic target whenever this changes, and an inline arrow
@@ -35,13 +35,19 @@ import { DetectionBrackets } from "@/components/canvas/DetectionBrackets"
  *  `start()` returns false once the island has already been surveyed --
  *  helpers/optics.ts spells out that the scan runs once and that a second
  *  click is what should open the AI. So this is the whole of that handover:
- *  the first click scans, every click after it opens the panel. The beacon
- *  stops being the dead control layout/Icon.tsx warns about. */
+ *  the first click scans, every click after it works the panel. The beacon
+ *  stops being the dead control layout/Icon.tsx warns about.
+ *
+ *  TOGGLE, not open. The panel closes on any press outside its card, so an
+ *  orb that only ever opened spent the pointerdown closing and the click
+ *  behind it reopening -- a control that visibly did nothing. LensPanel's
+ *  outside-press handler now ignores a press that lands on the orb, and this
+ *  flips it. */
 const startOptics = () => {
-  if (!opticsRun.start()) openLensPanel()
+  if (!opticsRun.start()) toggleLensPanel()
 }
 
-export function Scene({ from, day, transitionSeconds, pokeballRef, showSeagulls = true }: { from: TimeOfDay; day: TimeOfDay; transitionSeconds?: number; pokeballRef?: React.Ref<PokeballHandle>; showSeagulls?: boolean }) {
+export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: React.Ref<PokeballHandle>; showSeagulls?: boolean }) {
     // The island itself is the cursor's depth reference. Registered as a
     // curated raycast surface rather than letting the cursor ray the whole
     // scene -- see the note on cursorSurfaces in helpers/cursor.ts for why
@@ -157,7 +163,8 @@ export function Scene({ from, day, transitionSeconds, pokeballRef, showSeagulls 
                 ISLAND_FOV_Y_PORTRAIT opens far enough to hold the original
                 layout instead, which is the change that was rejected earlier
                 as too large and is the right one. */}
-            <Waterfall />
+            {/* Where the fall meets the sea. */}
+            <WaterfallFoam scale={0.62} position={[-1.9,-4.1,-12.7]}/>
             {/* Both mounted once for the whole scene, not per-Clouds-group --
                 a strike and a downpour are whole-scene events regardless of
                 which cloud fired them. */}
@@ -213,6 +220,13 @@ export function Scene({ from, day, transitionSeconds, pokeballRef, showSeagulls 
                 onActivate={startOptics}
             />
 
+            {/* How you reach Erik, on the moon island where portal 02 stood.
+                Its own Suspense because its labels load a font, and the
+                island should not wait on that. */}
+            <Suspense fallback={null}>
+                <ContactHologram />
+            </Suspense>
+
             {/* Wrapped in its own Bvh, unlike the one above: merged.glb is 166
                 separate meshes with no bounds tree, and the cursor's depth
                 raycast (plus every r3f pointer event on the island) pays for
@@ -234,7 +248,7 @@ export function Scene({ from, day, transitionSeconds, pokeballRef, showSeagulls 
                     then measured 2.31, 1.73 and 4.50 units of clearance on
                     three runs of unchanged geometry. */}
                 <group ref={islandRef} name="island-terrain">
-                    <Merged from={from} day={day} transitionSeconds={transitionSeconds} scale={3} position={[0,-5.5,0]} rotation={[0,ISLAND_ROTATION_Y,0]}/>
+                    <Merged scale={3} position={[0,-5.5,0]} rotation={[0,ISLAND_ROTATION_Y,0]}/>
                 </group>
                 {/* Arms the terrain's own materials with the survey wave and
                     drives it. Renders nothing; it needs the ref above because

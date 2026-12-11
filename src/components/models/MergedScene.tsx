@@ -3,14 +3,14 @@ import * as THREE from 'three'
 import { useAnimations } from '@react-three/drei'
 import { useGLTF } from '@/helpers/useGLTF'
 
-import { useOceanWaterMaterial } from '@/components/canvas/OceanWater'
-import type { TimeOfDay } from '@/components/canvas/environmentPresets'
+import { fallMaterial, seaMaterial, useWaterClock } from '@/components/canvas/OceanWater'
 import { paintSandWetness, paintRockVariation } from '@/components/canvas/vertexColorNoise'
 import { createWoodRoughnessTexture } from '@/components/canvas/proceduralTextures'
+import { facet } from '@/helpers/facet'
 
-const ROCK_NODES = ['Object_46', 'Object_48', 'Object_50', 'Object_52', 'Object_54', 'Object_56', 'Object_44', 'Object_79', 'Object_77'] as const
+const ROCK_NODES = ['Object_46', 'Object_48', 'Object_50', 'Object_52', 'Object_54', 'Object_56', 'Object_44', 'Object_77'] as const
 
-export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeOfDay, day: TimeOfDay, transitionSeconds?: number, [key: string]: unknown }) {
+export function Merged(props: { [key: string]: unknown }) {
   const group = useRef<THREE.Group>(null)
   const { nodes, materials } = useGLTF('/models/merged.glb')
   const { animations } = useGLTF('/models/island_motion.glb')
@@ -28,7 +28,10 @@ export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeO
     return [new THREE.AnimationClip('Shark', source.duration, tracks)]
   }, [animations])
   const { actions } = useAnimations(sharkAnimations, group)
-  const oceanMaterial = useOceanWaterMaterial(from, day, transitionSeconds)
+  // `unit` is each one's own scale, all the way up: see the groups below.
+  const sea = useMemo(() => facet(nodes.New_Water.geometry, { unit: 0.084, edge: 1.7 }), [nodes])
+  const fall = useMemo(() => facet(nodes.Object_4.geometry, { unit: 9.357, edge: 1.3 }), [nodes])
+  useWaterClock()
 
   useEffect(() => {
     actions["Shark"]?.reset().play()
@@ -195,54 +198,6 @@ export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeO
   return (
     <group ref={group} {...props} dispose={null}>
       <group name="Scene">
-        {/* No rotation here (gltfjsx originally emitted [Math.PI/2, 0, 0],
-            Armature's own rest-pose quaternion from merged.glb). The shark's
-            swim-path animation comes from a *separate* file
-            (island_motion.glb) applied via useAnimations by matching node
-            names -- "Circle001" is the one bone name shared by both files,
-            so it's the only track that actually binds (every other bone
-            name differs by a numeric suffix between the two exports and
-            silently fails to bind, per the "No target node found" warnings
-            in the console). That static X rotation was composing with
-            Circle001's own animated rotation and tipping the whole orbit
-            into a vertical loop (shark rising high above the island and
-            diving well below it) instead of a flat circle at a fixed depth.
-            Removing it keeps the animated circle level, under the water. */}
-        <group name="Armature" scale={0.025}>
-          {/* Hidden for now -- the heading/orbit math checks out live
-              (verified numerically, stable across the full loop), but
-              something about how it actually reads on screen still isn't
-              right and chasing it further isn't a good use of time right
-              now. Animation/bone updates above keep running harmlessly;
-              this just stops it from rendering. */}
-          <group name="Shark" visible={false}>
-            <skinnedMesh
-              name="Mesh008"
-              geometry={nodes.Mesh008.geometry}
-              material={materials['10 - Default']}
-              skeleton={nodes.Mesh008.skeleton}
-              frustumCulled={false}
-            />
-            <skinnedMesh
-              name="Mesh008_1"
-              geometry={nodes.Mesh008_1.geometry}
-              material={materials['11 - Default']}
-              skeleton={nodes.Mesh008_1.skeleton}
-              frustumCulled={false}
-            />
-            <skinnedMesh
-              name="Mesh008_2"
-              geometry={nodes.Mesh008_2.geometry}
-              material={materials['06 - Default']}
-              skeleton={nodes.Mesh008_2.skeleton}
-              frustumCulled={false}
-            />
-          </group>
-          <primitive object={nodes.Circle001} />
-          <primitive object={nodes.SheKPelvis} />
-          <primitive object={nodes.SheKLLegPlatform} />
-          <primitive object={nodes.SheKRLegPlatform} />
-        </group>
         <mesh
           name="Island"
           castShadow
@@ -253,30 +208,12 @@ export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeO
         />
         <mesh
           name="New_Water"
-          geometry={nodes.New_Water.geometry}
-          material={oceanMaterial}
+          receiveShadow
+          geometry={sea}
+          material={seaMaterial}
           position={[-0.162, 0.687, 0.064]}
           scale={0.028}
         />
-        {/* oceanMaterial is a fully custom, unlit ShaderMaterial (see
-            OceanWater.ts) -- it never samples Three's shadow maps, so the
-            water above never showed any shadow cast onto it. Rather than
-            hand-rolling shadow-map GLSL into that custom shader (real risk
-            of getting the light-space matrices/PCF sampling subtly wrong),
-            this is a second, coincident mesh using Three's own stock
-            ShadowMaterial: fully transparent everywhere *except* where a
-            real shadow map says a fragment is occluded, where it darkens by
-            `opacity`. polygonOffset pushes it behind the water mesh's own
-            depth just enough to avoid z-fighting between two literally
-            coincident surfaces, with no visible position change. */}
-        <mesh geometry={nodes.New_Water.geometry} position={[-0.162, 0.687, 0.064]} scale={0.028} receiveShadow>
-          {/* Tinted toward deep water rather than left neutral grey, and
-              eased back from 0.35: the key's shadow map went from 0.117 to
-              0.025 world units per texel, so what used to be a soft smudge
-              now lands as a defined shape and reads much heavier at the same
-              opacity. */}
-          <shadowMaterial transparent opacity={0.28} color="#0a2836" polygonOffset polygonOffsetFactor={-1} />
-        </mesh>
         <group
           name="Dock"
           position={[-1.824, 0.876, 0.415]}
@@ -717,89 +654,6 @@ export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeO
             material={dockPostMaterial}
           />
         </group>
-        {/* <group
-          name="Tree3"
-          position={[0.999, 1.216, -0.112]}
-          rotation={[0, -Math.PI / 9, 0]}
-          scale={[0.004, 0.061, 0.004]}>
-          <mesh
-            name="Mesh002"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002.geometry}
-            material={materials['02 - Default']}
-          />
-          <mesh
-            name="Mesh002_1"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_1.geometry}
-            material={materials['02 - Default']}
-          />
-          <mesh
-            name="Mesh002_2"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_2.geometry}
-            material={materials['02 - Default']}
-          />
-          <mesh
-            name="Mesh002_3"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_3.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh002_4"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_4.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh002_5"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_5.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh002_6"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_6.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh002_7"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_7.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh002_8"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_8.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh002_9"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_9.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh002_10"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh002_10.geometry}
-            material={materials['03 - Default']}
-          />
-        </group> */}
         <group
           name="Shack"
           position={[-0.037, 1.09, 0.707]}
@@ -855,75 +709,6 @@ export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeO
             material={materials['08 - Default']}
           />
         </group>
-        {/* <group
-          name="Tree2"
-          position={[0.035, 1.281, -0.982]}
-          rotation={[0, -0.96, 0]}
-          scale={[0.004, 0.053, 0.004]}>
-          <mesh
-            name="Mesh001"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001.geometry}
-            material={materials['02 - Default']}
-          />
-          <mesh
-            name="Mesh001_1"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001_1.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh001_2"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001_2.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh001_3"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001_3.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh001_4"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001_4.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh001_5"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001_5.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh001_6"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001_6.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh001_7"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001_7.geometry}
-            material={materials['03 - Default']}
-          />
-          <mesh
-            name="Mesh001_8"
-            castShadow
-            receiveShadow
-            geometry={nodes.Mesh001_8.geometry}
-            material={materials['03 - Default']}
-          />
-        </group> */}
         <group
           name="Sketchfab_model"
           position={[7.324, 5.463, -2.3]}
@@ -954,22 +739,6 @@ export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeO
                 />
               </group>
               <group name="Clouds_26" position={[-1.936, 8.104, -1.123]} scale={0.781} />
-              <group name="Icosphere001_12" position={[0.382, 1.882, 1.249]} scale={0.309}>
-                <mesh
-                  name="Object_33"
-                  castShadow
-                  receiveShadow
-                  geometry={nodes.Object_33.geometry}
-                  material={materials.TreeGreen}
-                />
-                <mesh
-                  name="Object_34"
-                  castShadow
-                  receiveShadow
-                  geometry={nodes.Object_34.geometry}
-                  material={materials['Material.004']}
-                />
-              </group>
               <group
                 name="Icosphere002_13"
                 position={[-8.801, -9.255, 7.355]}
@@ -1035,8 +804,9 @@ export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeO
               <group name="Plane001_0" position={[-0.461, 0, 0]} scale={8.295}>
                 <mesh
                   name="Object_4"
-                  geometry={nodes.Object_4.geometry}
-                  material={oceanMaterial}
+                  receiveShadow
+                  geometry={fall}
+                  material={fallMaterial}
                 />
               </group>
               <group
@@ -1251,20 +1021,9 @@ export function Merged({ from, day, transitionSeconds, ...props }: { from: TimeO
                   material={rockMaterial}
                 />
               </group>
-              <group
-                name="RockTree001_29"
-                position={[4.718, -5.735, -7.473]}
-                rotation={[-0.009, 1.129, -0.225]}
-                scale={[0.364, 0.291, 0.305]}>
-                <mesh
-                  name="Object_79"
-                  castShadow
-                  receiveShadow
-                  geometry={nodes.Object_79.geometry}
-                  material={rockMaterial}
-                  position={[-15.564, -4.832, 47.639]}
-                />
-              </group>
+              {/* RockTree001_29 stood here: a stack of boulders in the middle
+                  of the moon island's only patch of level grass. It made way
+                  for the contact hologram (canvas/ContactHologram.tsx). */}
               <group
                 name="RockTree_28"
                 position={[-8.361, -7.07, 6.931]}

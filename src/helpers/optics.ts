@@ -24,12 +24,12 @@ import {
 export type OpticsPhase =
   /** Nothing has happened. The beacon sits on its base. */
   | "idle"
-  /** The beacon has lifted off and is touring the island. The world is inert
-   *  and THE CAMERA DOES NOT MOVE. */
+  /** The beacon has lifted off and is touring the island. The world is inert.
+   *  The camera holds still for the first half and leaves partway through; see
+   *  OPTICS_CAMERA_AT. */
   | "waking"
-  /** The tour is over and the beacon is closing on its screen anchor. Still
-   *  inert. The camera is already in motion by now -- it left halfway through
-   *  the tour; see OPTICS_CAMERA_AT. */
+  /** The tour is over and the beacon is parked on the screen. Still inert: the
+   *  camera is finishing its pull-back. */
   | "settling"
   /** The sweep. Hotspot rings stand down so their depthTest={false} rings do
    *  not sit on top of the brackets. */

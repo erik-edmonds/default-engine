@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { Reconstruction3D } from "@/app/detection/Reconstruction3D"
+import { Reconstruction3D } from "@/app/projects/detection/Reconstruction3D"
 import { trajectoryError } from "@/lib/sfm/align"
 import { CvClient } from "@/lib/sfm/cvClient"
 import type { Vec3 } from "@/lib/sfm/geometry"

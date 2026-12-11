@@ -444,7 +444,7 @@ export default function ScanExperience({ scan }: { scan: ScanDefinition }) {
       {/* The deliverable. Appears on leaving a session, when there are rows. */}
       <SampleTable />
 
-      <Link href="/" className="scan-back">← Back to the island</Link>
+      <Link href="/projects" className="scan-back">← All projects</Link>
     </div>
   )
 }

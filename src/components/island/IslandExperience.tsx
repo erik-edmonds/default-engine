@@ -47,6 +47,7 @@ import {
   HOME_HOTSPOT_POSITION,
 } from "@/config/positions";
 import { CameraHotspot } from "@/components/canvas/CameraHotspot";
+import { HomeWatch } from "@/components/canvas/HomeWatch";
 import { HotspotPortal, PORTAL_HEIGHT, portalTransformFor } from "@/components/canvas/HotspotPortal";
 import { PortalRouteSync } from "@/components/canvas/PortalRouteSync";
 import { HintAnchor } from "@/components/canvas/HintAnchor";
@@ -117,12 +118,12 @@ const CAMERA_NEAR = 0.5
 const CAMERA_FAR = 1000
 import { requestSceneFullscreen } from "@/helpers/fullscreen";
 import { tweenDuration } from "@/helpers/motion";
+import { stageRun } from "@/helpers/stage";
 import RainScene from "@/components/canvas/RainScene";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import PhaseCube from "@/components/canvas/PhaseCube";
 import { NavigationProvider } from "@/components/layout/Navigation";
 import { LoadingScreen, type LoadingScreenHandle } from "@/components/layout/LoadingScreen";
-import { InteractionHint } from "@/components/layout/InteractionHint";
 import { JourneyRail } from "@/components/layout/JourneyRail";
 import { MinimapStage } from "@/components/layout/MinimapStage";
 import { MinimapMarker } from "@/components/canvas/MinimapRenderer";
@@ -157,10 +158,11 @@ const LABEL_INTRO_MS = 3500;
  *  the minimap all disagreed with the panel you landed on. Renaming two
  *  portals would have reintroduced exactly that, in exactly the same way.
  *
- *  `home` stays literal: it is the one destination with no portal behind it,
- *  which is also why it is absent from PORTALS. */
+ *  Two stay literal, because no portal stands at them: home is the view of the
+ *  whole island, and the moon island holds the contact hologram. */
 const HOTSPOT_LABELS: Record<string, string> = {
   home: "Home",
+  "moon-island": "Contact",
   ...Object.fromEntries(PORTALS.map((portal) => [portal.hotspotId, portal.title])),
 };
 const HOME_VIEWPOINT_POSITION = ISLAND_CAMERA_POSITION;
@@ -173,9 +175,8 @@ const HOME_VIEWPOINT_ROTATION = ISLAND_CAMERA_ROTATION;
 //
 // Deliberately NOT one for "home": home's viewpoint is the establishing shot
 // of the whole island, and a portal placed in front of that camera by the
-// same rule would sit dead centre over the avatar and the scene. Three
-// destinations, three portals -- which also matches the three distinct GLBs
-// the portfolio page uses (it repeats orange.glb for its fourth).
+// same rule would sit dead centre over the avatar and the scene. And not one
+// for the moon island, where the contact hologram stands instead.
 //
 // id/name/author/bg/model values are lifted verbatim from app/portfolio's own
 // <Frame> usages, so these are the same portals that page renders -- the only
@@ -187,15 +188,12 @@ const HOME_VIEWPOINT_ROTATION = ISLAND_CAMERA_ROTATION;
  *  a property of the island. */
 const HOTSPOT_VIEWPOINT_BY_ID = {
   "left-tree": { position: LEFT_TREE_VIEWPOINT_POSITION, rotation: LEFT_TREE_VIEWPOINT_ROTATION },
-  "moon-island": { position: MOON_ISLAND_VIEWPOINT_POSITION, rotation: MOON_ISLAND_VIEWPOINT_ROTATION },
   upper: { position: UPPER_ISLAND_VIEWPOINT_POSITION, rotation: UPPER_ISLAND_VIEWPOINT_ROTATION },
 } as const;
 
 /** The routes a portal can send you to, so they are warm before you arrive.
  *
- *  Only `route` destinations: a `scan` opens its own canvas on a route built
- *  from an id (app/scan/[id]) and is far too heavy to want warmed on the
- *  island, and `prose`/`links`/`none` go nowhere at all. */
+ *  Only `route` destinations: `prose`/`links`/`none` go nowhere at all. */
 const PORTAL_PREFETCH = PORTALS.flatMap((p) =>
   p.destination.kind === "route" ? [p.destination.href] : [],
 )
@@ -404,6 +402,11 @@ export default function IslandExperience() {
   // you want it; exempting Home from the rule instead -- which is what I tried
   // -- left it showing while you were standing at Home, which is exactly when
   // you do not. Both are the same bug, and the fix is to ask the camera.
+  // The lights go down at Contact. See helpers/stage.ts.
+  const atContact = hotspotNav.current === "moon-island";
+  useEffect(() => {
+    stageRun.here = atContact;
+  }, [atContact]);
   const isHotspotHidden = (id: string) => hotspotNav.current === id || hotspotNav.departingFrom === id;
   const isHotspotPendingOffscreen = (id: string) => hotspotNav.departingFrom === id;
   const handleHotspotOffscreen = useCallback((id: string) => {
@@ -415,6 +418,10 @@ export default function IslandExperience() {
   const beginHotspotTransition = useCallback((id: string) => {
     setHotspotNav((prev) => (id === prev.current ? prev : { current: id, departingFrom: prev.current }));
   }, []);
+  /** The camera is standing at Home. From the camera rather than from
+   *  hotspotNav, which says "home" from the instant a flight there BEGINS, and
+   *  goes on saying it while the beacon has the camera somewhere else. */
+  const [cameraHome, setCameraHome] = useState(true);
   const [rainTriggered, setRainTriggered] = useState(false);
   /** The island map, expanded. Desktop only -- see the Minimap mount below. */
   const [mapOpen, setMapOpen] = useState(false);
@@ -501,9 +508,13 @@ export default function IslandExperience() {
     () => requestPortalExit((prev) => ({ seq: prev.seq + 1, flyBack: true })),
     [requestPortalExit],
   );
-  // Drives InteractionHint's dismissal: flips true on the first genuine
-  // interaction (a hotspot, the Poke Ball, or the Gear), or after an ~8s
-  // timeout below if the user hasn't touched anything yet.
+  // "The visitor has engaged with the scene at least once." Flips true on
+  // the first genuine interaction (a pointer move, a hotspot, the Poke Ball,
+  // or the Gear).
+  //
+  // It used to gate the "Click to Explore" caption, which is gone. It is
+  // still read: useHintDirector folds it into `introFinished`, which both
+  // opens the gate on the contextual hints and resets their idle clock.
   const [hasInteracted, setHasInteracted] = useState(false);
   // SSR-safe (fixed on the first render, corrected in an effect) -- same
   // pattern as timeOfDay() in helpers/timeOfDay.ts. Gates the heaviest postprocessing passes,
@@ -596,10 +607,10 @@ export default function IslandExperience() {
 
   // PREFETCH WHAT THE PORTALS ACTUALLY OPEN, read from the one table that
   // says so. This prefetched "/portfolio" -- the index of the written work --
-  // and that route no longer exists: the pages are top-level now
-  // (app/(work)/) and the island reaches them through its portals. A prefetch
+  // and that route no longer exists: the work is under
+  // /projects and the island reaches it through its portals. A prefetch
   // of a deleted route is a 404 on every visit, which is exactly the bug
-  // app/(work)/layout.tsx's header records from the last time this drifted.
+  // app/projects/(work)/layout.tsx's header records from the last time this drifted.
   //
   // Derived rather than listed, so adding a portal cannot leave this behind.
   useEffect(() => {
@@ -644,7 +655,7 @@ export default function IslandExperience() {
     return () => window.removeEventListener("pointermove", dismiss, opts);
   }, [started]);
 
-  // Contextual hints, picked up where InteractionHint leaves off: how to open
+  // Contextual hints, the only screen chrome the scene gets now: how to open
   // a portal on arrival, and how to leave one from inside. At most one on
   // screen at a time, each at most once per load.
   //
@@ -1261,6 +1272,12 @@ export default function IslandExperience() {
     }
   }, [goHomeRequestValue]);
 
+
+  /** The name belongs to Home. Leaving hides it on the click; coming back
+   *  shows it on arrival. */
+  const nameHidden =
+    revealStage < 1 || !!openPortal || skySequenceValue || !cameraHome || hotspotNav.current !== "home";
+
   return (
     <NavigationProvider>
       {/* fixed, so the document underneath can scroll without dragging the
@@ -1293,7 +1310,7 @@ export default function IslandExperience() {
             aria-hidden and pointer-events-none together keep it out of the
             way of a screen reader and the cursor while it is invisible. */}
         <div
-          aria-hidden={revealStage < 1 || !!openPortal || skySequenceValue}
+          aria-hidden={nameHidden}
           // Gone from the CLICK, not from the arrival.
           //
           // This was gated on `inSkyJourney`, which only turns true once the
@@ -1301,7 +1318,7 @@ export default function IslandExperience() {
           // the whole five-second rise, roughly seven seconds of a sequence it
           // has no business being in. `skySequenceStarted` flips on the Poke
           // Ball click, which is the moment the island stops being the subject.
-          className={`pointer-events-none absolute z-10 transition-opacity duration-300 ${revealStage < 1 || openPortal || skySequenceValue ? "opacity-0" : "opacity-100"}`}
+          className={`pointer-events-none absolute z-10 transition-opacity duration-300 ${nameHidden ? "opacity-0" : "opacity-100"}`}
           style={
             isShortViewport
               ? {
@@ -1315,7 +1332,7 @@ export default function IslandExperience() {
           }
         >
           <div className={isShortViewport ? "flex flex-row items-baseline gap-2" : "relative"}>
-            {revealStage >= 1 && <h1 data-cursor="text" className={`scene-type animate-stamp font-nunito uppercase ${isShortViewport ? "text-2xl" : "text-[clamp(1.5rem,7.2vw,2.25rem)] sm:text-5xl md:text-6xl"} tracking-tight text-[#d25a1a]`}>Erik Edmonds</h1>}
+            {revealStage >= 1 && <h1 data-cursor={nameHidden ? undefined : "text"} className={`scene-type animate-stamp font-nunito uppercase ${isShortViewport ? "text-2xl" : "text-[clamp(1.5rem,7.2vw,2.25rem)] sm:text-5xl md:text-6xl"} tracking-tight text-[#d25a1a]`}>Erik Edmonds</h1>}
             {/* FLUID BELOW THE FIRST BREAKPOINT, because the name is twelve
                 characters and Tailwind's base step is a fixed 36px: at 404px
                 "ERIK EDMONDS" measured 400px wide against a 40px left inset
@@ -1339,7 +1356,7 @@ export default function IslandExperience() {
                 was height that was short. */}
             {nameStamped && (
               <p
-                data-cursor="text"
+                data-cursor={nameHidden ? undefined : "text"}
                 className={`scene-type font-nunito font-semibold text-[#d25a1a] ${
                   isShortViewport ? "text-sm" : "text-xl sm:text-2xl md:text-3xl"
                 }`}
@@ -1638,8 +1655,9 @@ export default function IslandExperience() {
           {islandMounted && <Suspense fallback={null}>
             <Environment from={dayFrom} target={day} transitionSeconds={transitionSeconds} />
             <group>
-              <Scene from={dayFrom} day={day} transitionSeconds={transitionSeconds} pokeballRef={pokeballRef} showSeagulls={currentPhase !== "night"} />
+              <Scene pokeballRef={pokeballRef} showSeagulls={currentPhase !== "night"} />
               <AvatarController ref={avatarControllerRef} />
+              <HomeWatch position={HOME_VIEWPOINT_POSITION} onChange={setCameraHome} />
               {/* <ContactShadows> removed. Its plane sat at y = -10, but the
                   water surface resolves to about y = -3.44 -- so it was 6.6
                   units UNDERWATER, and with the camera at y = -1.33 pitched up
@@ -1679,7 +1697,7 @@ export default function IslandExperience() {
                   stay put on touch devices too (where the joystick, not the
                   rings, does the navigating). */}
               {/* Permanently in the scene -- they never appear or disappear.
-                  Note this means three MeshPortalMaterials each render their
+                  Note this means two MeshPortalMaterials each render their
                   whole interior to a framebuffer every frame, on top of N8AO +
                   Bloom + the shadow map; if frame time becomes a problem, the
                   portals' `resolution` is the first dial. */}
@@ -1739,7 +1757,7 @@ export default function IslandExperience() {
                 playSfx("whoosh")
                 beginHotspotTransition(portal.hotspotId)
                 portalsSeen.current.add(portal.id)
-                // A running count, so the panel can show 2/3 on the way.
+                // A running count, so the panel can show 1/2 on the way.
                 reportProgress("wanderer", portalsSeen.current.size)
               }}
             />
@@ -1759,7 +1777,7 @@ export default function IslandExperience() {
                 so it lives in here, while the thing it positions is a DOM node
                 outside the canvas (SceneCursor, below). Desktop only -- there
                 is no pointer to replace on a touch device, which is also why
-                the hotspot rings and InteractionHint are gated this way. */}
+                the hotspot rings are gated this way. */}
             {/* Inside the Canvas so the drawing-buffer copy happens in the frame
                 loop rather than from a timer -- see RainRefraction.tsx. */}
             <RainRefraction />
@@ -1869,18 +1887,16 @@ export default function IslandExperience() {
         {!started && (
           <LoadingScreen ref={loadingScreenRef} progress={progress} isCoarsePointer={isCoarsePointer} onEnter={handleEnter} />
         )}
-        {/* Now mounted on touch too, where it carries more weight than it does
-            on desktop: with the joystick gone there is no other affordance on
-            screen, so this caption is the only thing that says the scene is
-            navigated by scrolling. Dismissed by the first scroll, which the
-            scroll listener reports as an interaction.
+        {/* The "Click to Explore" / "Scroll to Explore" caption that used to
+            sit here is gone. It was screen chrome over a scene that is the
+            page's actual content, and it sat in the way of it.
 
-            Not while a portal is open: it describes how to move around the
-            island, which is not where you are. */}
-        <InteractionHint visible={started && !openPortal} dismissed={hasInteracted} gesture={isCoarsePointer ? "scroll" : "click"} />
-        {/* Not gated on pointer type, unlike InteractionHint: everything these
-            point at is reachable by touch too, and the copy adapts to the
-            gesture that actually works there (see HINTS). */}
+            `hasInteracted` stays: useHintDirector folds it into
+            `introFinished`, which gates the scene hints below AND resets
+            their idle clock. */}
+        {/* Not gated on pointer type: everything these point at is reachable
+            by touch too, and the copy adapts to the gesture that actually
+            works there (see HINTS). */}
         {/* "Achievement unlocked", top-right under the menu. */}
         <AchievementToast />
         <SceneHint />

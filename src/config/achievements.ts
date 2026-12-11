@@ -27,7 +27,7 @@ export interface Achievement {
    *
    *  Most are 1 -- you either clicked the cloud or you did not -- and show
    *  as a plain tick. Anything above 1 gets a count and a bar, so "visit
-   *  all three portals" reads 2/3 while you are partway rather than looking
+   *  both portals" reads 1/2 while you are partway rather than looking
    *  identical to untouched. */
   target: number
 }
@@ -56,11 +56,11 @@ export const ACHIEVEMENTS: Achievement[] = [
   {
     id: "wanderer",
     title: "Wanderer",
-    detail: "You stepped through all three portals.",
-    how: "Three windows stand around the island.",
+    detail: "You stepped through both portals.",
+    how: "Two windows stand around the island.",
     // The one that genuinely counts: page.tsx already tallies which
     // portals have been entered, so this shows real progress.
-    target: 3,
+    target: 2,
   },
   {
     id: "driver",

@@ -56,6 +56,19 @@ export interface MagneticTarget {
   /** What a click on this target does. Called through activateTarget() so the
    *  assisted click and the object's own r3f click share one debounce. */
   activate?: () => void
+  /** Stays clickable while scene input is suppressed.
+   *
+   *  FOR A TARGET THAT IS ITSELF THE CHROME'S CONTROL, and there is exactly
+   *  one: the beacon owns the lens panel, so suppressing the scene while that
+   *  panel is open makes the orb unable to close what it opened -- it reads as
+   *  a button that stops working the moment it has done something.
+   *
+   *  Narrow on purpose. It exempts this target from activateTarget's guard and
+   *  nothing else: the target is still dropped from the magnet set, so the
+   *  cursor will not lock onto it through an overlay, and every other object
+   *  in the scene stays inert. Do not reach for this to make an ordinary scene
+   *  object clickable behind a portal or the map. */
+  survivesSuppression?: boolean
   /** The cursor has grabbed this target, or let it go.
    *
    *  WHY A TARGET NEEDS TELLING, when it already has r3f's own
@@ -320,7 +333,25 @@ export function setSceneInputSuppressed(value: boolean) {
   // cursor keeps rendering as locked onto whatever it had, and SceneCursor's
   // click handler still has a target to read -- suppressed at activateTarget,
   // but visibly wrong until the next pointer move.
-  if (value) cursorLock.current = null
+  //
+  // FIRE THE FALLING EDGE, exactly as the unregister path above does, and for
+  // the same reason -- this used to null the lock silently and the target
+  // stayed stuck in its held state for the rest of the session. CursorDriver
+  // cannot repair it afterwards: while suppressed, targetsForFrame() returns
+  // EMPTY_TARGETS, so `best` is null, and by the time the driver compares
+  // `previousLock` against the new lock BOTH are already null and it sees no
+  // edge to report. Closing the chrome doesn't help either -- there is still
+  // no transition unless the pointer happens to be sitting inside the snap
+  // radius at that exact moment.
+  //
+  // Measured on the beacon: opening the lens panel left `magnetHeld` true
+  // forever, which pinned the orb to its hover colour. Same bug class
+  // CursorDriver.tsx records fixing once already for the hotspots.
+  if (value && cursorLock.current) {
+    const held = cursorLock.current
+    cursorLock.current = null
+    held.onLockChange?.(false)
+  }
 }
 
 export function isSceneInputSuppressed() {
@@ -356,7 +387,14 @@ export function setPointerOverChrome(value: boolean) {
   // Drop any magnet held as the pointer arrives on a control, for the same
   // reason the suppression flag above does: a lock left standing keeps the
   // cursor rendering as though it were still engaged with the scene.
-  if (value) cursorLock.current = null
+  //
+  // And announced, again as above. Without it a pointer that went straight
+  // from a held target to a corner button left that target lit for good.
+  if (value && cursorLock.current) {
+    const held = cursorLock.current
+    cursorLock.current = null
+    held.onLockChange?.(false)
+  }
 }
 
 export function isPointerOverChrome() {
@@ -437,7 +475,7 @@ export function activateTarget(target: MagneticTarget): boolean {
   // from a window listener that never sees the canvas) and the object's own r3f
   // onClick (already dead inside a portal, but live behind the map overlay,
   // which is DOM and leaves root-scene events switched on).
-  if (isSceneInputSuppressed()) return false
+  if (isSceneInputSuppressed() && !target.survivesSuppression) return false
   const now = performance.now()
   const previous = lastActivated.get(target)
   if (previous !== undefined && now - previous < ACTIVATE_DEBOUNCE_MS) return false

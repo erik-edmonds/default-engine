@@ -47,8 +47,7 @@ const DROP = new Set([
 
 /** The sea, flat.
  *
- *  Not `useOceanWaterMaterial`: that is a 250-line shader that animates every
- *  frame, and this canvas is deliberately a still (see frameloop="demand" at
+ *  Not the sea's own material: that one is never still, and this canvas is deliberately a still (see frameloop="demand" at
  *  the mount site). A flat colour is also what a map wants -- the point of the
  *  water here is to say where the land stops. */
 const SEA_COLOR = "#8fc4d2"

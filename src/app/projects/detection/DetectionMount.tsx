@@ -16,7 +16,7 @@ import { SceneBoundary } from "@/components/layout/SceneBoundary"
  *
  *  No `loading` fallback: the demo draws its own progress from the real state
  *  of the runtime, and a second plate here would flash in front of it. */
-const DetectionExperience = dynamic(() => import("@/app/detection/DetectionExperience"), {
+const DetectionExperience = dynamic(() => import("@/app/projects/detection/DetectionExperience"), {
   ssr: false,
 })
 
@@ -31,7 +31,7 @@ export function DetectionMount() {
   // development and a blank page in production.
   //
   // Not hypothetical: a dev server left running for thirty-four hours across
-  // a route that moved out of app/(work)/ served a loader chunk whose
+  // a route that moved out of app/projects/(work)/ served a loader chunk whose
   // dependency list named a stale artifact, and the dynamic import died with
   // `ChunkLoadError`. The code was fine -- a reload fixed it -- but there was
   // nothing on screen that said so. SceneBoundary's fallback offers exactly

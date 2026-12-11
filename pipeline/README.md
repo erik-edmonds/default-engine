@@ -13,7 +13,7 @@ derived COPC (local scratch, then S3)
 Postgres: pipeline_runs + scan_stats + scans.derived_url
       |
       v
-/scan/[id] renders it, coloured by class or height
+/projects/scan/[id] renders it, coloured by class or height
 ```
 
 ## Why Python at all

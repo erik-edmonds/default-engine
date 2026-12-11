@@ -19,18 +19,16 @@ import * as THREE from "three"
  *  it is going to end up. */
 export const OPTICS_WAKE_SECONDS = 2.8
 
-/** How long the beacon gets to close on its anchored screen position, with
- *  the camera deliberately HELD STILL throughout.
+/** The beat between the beacon parking and the sweep firing.
  *
- *  This phase exists because the first cut did not have it: the camera began
- *  pulling back the instant the tour ended, while the beacon was still
- *  travelling to its anchor, and the two motions read as one muddled move.
- *  Nothing may take the camera until the beacon has arrived. */
+ *  The beacon has nothing left to do in it: the tour now ends exactly on the
+ *  anchor. What it covers is the CAMERA, which leaves at OPTICS_CAMERA_AT and
+ *  is still arriving when the tour ends. */
 export const OPTICS_SETTLE_SECONDS = 1.0
 
-/** How fast the beacon closes on that anchor. A MathUtils.damp lambda, not a
- *  duration -- the anchor is only a fixed point once the camera stops, and a
- *  damp costs nothing to leave running afterwards. */
+/** How fast the beacon corrects back to its anchor if something moves it off. A
+ *  damp lambda, not a duration, and measured in the camera's own frame -- so a
+ *  moving camera is not something it has to catch up with. */
 export const OPTICS_SETTLE_LAMBDA = 6
 
 /** How long the pull-back takes. The flight HOME reuses it.
@@ -108,14 +106,25 @@ export const OPTICS_CAMERA_AT = 1.4
  *  this same curve to slerpQuaternions, and extrapolating past the destination
  *  orientation whips the camera.
  *
- *  IT LIVES HERE RATHER THAN IN OpticsCamera BECAUSE TWO THINGS RIDE IT NOW.
- *  The camera flies on it, and BeaconCompanion blends the beacon off its world
- *  path and onto the screen anchor on the same curve -- which is what keeps
- *  the beacon travelling WITH the camera instead of being left behind by it.
- *  Two copies of this function would be two different pull-backs the first
- *  time anyone tuned one of them. */
+ *  ONLY THE CAMERA RIDES IT. The beacon used to as well, and no longer needs
+ *  to: it is carried by the camera's matrix, so it stays with the pull-back
+ *  whatever this curve is. See opticsLandingEase. */
 export function opticsPullBackEase(p: number): number {
   const q = Math.pow(p, 2.5)
+  return q * q * (3 - 2 * q)
+}
+
+/** How the beacon comes in to rest on the screen, from OPTICS_CAMERA_AT to the
+ *  end of the tour.
+ *
+ *  Its own curve, separate from the camera's, because it is doing a different
+ *  job. A smoothstep over p^2: it has to stay out of the way while the last of
+ *  the circuit is still swinging right, then take over as the circuit turns
+ *  for home. Zero slope at both ends, so the beacon neither jumps off its path
+ *  nor hits the anchor at speed. The waypoints below were chosen WITH this
+ *  curve, so retuning one means re-measuring the other. */
+export function opticsLandingEase(p: number): number {
+  const q = p * p
   return q * q * (3 - 2 * q)
 }
 
@@ -161,69 +170,55 @@ export const OPTICS_DIM = 0.025
  *
  *  A CIRCUIT, NOT A HOP. The first version rose 1.4 units and looped 0.75
  *  across, which is a fidget rather than a flight. This leaves the pier, climbs
- *  over the beach, drops to canopy height to pass BEHIND each of the three
- *  palms in turn, crosses the back of the island and returns to the front.
+ *  over the beach, drops to canopy height to pass the near palm and go BEHIND
+ *  the left one, crosses the back of the island and returns to the front.
  *
  *  WHAT THE HEIGHTS ARE UP AGAINST, measured rather than guessed. The island's
  *  top surface is y -1.51 and the Shack tops out at y -0.53. The palms are at
  *  [-2,-6,5.5], [-7,-3.5,-4.5] and [7,-6,0] with scales 0.65/0.55/0.72, and
  *  their canopies reach y -0.41, 1.23 and 0.19 respectively. So the path holds
  *  y >= 0.4 over the island's interior for clearance, and drops below that
- *  only at the three waypoints whose whole job is to be occluded by a canopy.
+ *  only at the very end, where the camera has already taken the path with it.
  *
  *  "Behind" is from the home camera at z 14.57, so behind a palm means a
- *  SMALLER z than the palm's own -- which is why each duck waypoint sits a
- *  unit or two further in than the trunk it hides behind. */
+ *  SMALLER z than the palm's own -- which is why that waypoint sits a couple
+ *  of units further in than the trunk it hides behind. */
 export const OPTICS_WAKE_POINTS: [number, number, number][] = [
   [-0.38, -1.35, 8.18],   // rest, on the pier
-  [1.09, 0.8, 5.99],      // lift away, drifting inland
-  [-0.52, 1.6, 1.93],      // over the beach, well clear of the Shack
-  [-3.26, -0.5, 3.27],    // duck behind the near palm's canopy (top y -0.41)
-  [-5.54, 0.6, -2.52],    // swing left
-  [-6.0, 0.4, -6.58],    // behind the left palm (canopy to y 1.23)
-  [-1.47, 2.2, -6.09],    // climb, cross the back
-  [3.67, 1.8, -2.12],     // cross to the right
-  [7.16, 0.0, 1.09],     // behind the right palm (canopy to y 0.19)
-  // THE TAIL DOES NOT GO NEAR THE PIER, and it took three attempts to get
-  // that right, so the arithmetic is written down.
+  [0.41, 0.46, 4.95],     // lift away, drifting inland
+  [0.4, 1.25, 2.16],      // over the beach, well clear of the Shack
+  [-2.63, 0.57, 2.16],    // down past the near palm
+  [-4.96, 0.54, -2.29],   // swing left
+  [-5.95, 1.0, -7.18],    // out behind the left palm
+  [-2.75, 2.02, -6.33],   // climb, cross the back
+  // THE TAIL IS ONE TURN, AND IT IS WRITTEN FOR THE SCREEN.
   //
-  // The beacon flying a lap and then returning over its own pedestal before
-  // leaving for the screen reads as the animation changing its mind. The
-  // original tail ended at [3.0, 1.0, 6.8] then [1.75, 0.2, 8.0] -- directly
-  // above the base. The second attempt moved the FINAL waypoint out to
-  // [-1.0, 0.2, 10.5] and left the one before it at [2.0, 0.8, 7.5], which is
-  // 0.56 units in XZ from the base at [1.75, *, 8.0]: still a pass straight
-  // over it, and it still looked wrong.
+  // From here the camera is leaving, and the path is carried with it (see
+  // BeaconCompanion), so what matters about these five is where they sit in
+  // the PICTURE. Solved against the home camera together with
+  // opticsLandingEase: out to ndc x 0.37 on the right, round, and down the
+  // middle to the anchor at (0, -0.72), with x never reversing a second time
+  // and y never climbing again once it starts to fall. Over the whole tour,
+  // the seven above included, the heading on screen changes by at most 6
+  // degrees a frame at 60Hz, on a desktop and on a phone upright. Those seven
+  // used to turn it by 40 at once: they rose and fell five times on the way
+  // round the back, which at that distance is a wobble rather than a swoop.
   //
-  // The real fix is to go round the LEFT. The screen anchor the beacon is
-  // heading for sits at roughly (-4.4, -2.0, 11.1) -- bottom centre of frame
-  // -- while the pedestal is bottom right, so the path has no business near
-  // the pier at all. Closest approach in XZ is now 4.04 units, and nothing
-  // here crosses the dock's footprint of x 0.55..2.96, z 5.15..9.26.
+  // The three points these replace were commented as staying right of the
+  // anchor (ndc +0.54 then +0.13). They projected to -0.15 and -0.78: past it
+  // and out the other side, which is the zigzag two rounds of tuning the CODE
+  // could not remove.
   //
-  // AND IT DESCENDS. The version before this one climbed on the way out:
-  // [4.0, 1.6, 2.5] projects to 85% of the way to the right edge of frame and
-  // 52% up, so the beacon shot into the top-right corner and then swept back
-  // across the whole picture to reach an anchor that is at the BOTTOM. Two
-  // thirds of the screen crossed for no reason.
-  //
-  // These three fall the whole way instead -- y -0.2, -1.0, -1.7 against an
-  // anchor at about -2.0 -- and stay inside the middle of the frame. The last
-  // one is roughly a unit from where the damp takes over, so the handover is
-  // a continuation rather than a change of direction.
-  //
-  // AND IT HANDS OVER FROM UP-AND-RIGHT OF THE ANCHOR. The version before
-  // this one ended at [-4.5, -1.7, 10.8], which projects to screen (833, 937)
-  // against an anchor at (1190, 1330) -- so the beacon overshot LEFT past the
-  // anchor and the damp then dragged it back right and down. A dogleg, and a
-  // visible one.
-  //
-  // These three stay to the right of the anchor on screen the whole way
-  // (ndc +0.54 then +0.13) and above it, so the damp carries the beacon down
-  // and left in one continuous motion instead of reversing.
-  [1.51, 0.4, 4.03],      // forward over the beach, already dropping
-  [-3.04, -0.4, 7.47],    // still right of the anchor on screen
-  [-5.65, -0.9, 8.73],    // hand over up-and-right of it
+  // IT ALSO STAYS OFF THE PIER. Coming home over its own pedestal reads as the
+  // animation changing its mind, and this keeps 1.8 units clear of the base.
+  // Earlier is better than wider here: the old turn went as far right as the
+  // palm at [7, -6, 0], and there is no clean line from there to the bottom of
+  // the frame that does not cross the dock.
+  [1.64, 2.71, -2.51],
+  [2.83, 1.85, 0.29],     // the far right of the turn
+  [1.29, -0.23, 5.52],
+  [-0.45, -1.49, 7.88],
+  [-1.77, -1.51, 9.1],
 ]
 
 /** The flown curve. Centripetal, the same construction config/journey.ts uses

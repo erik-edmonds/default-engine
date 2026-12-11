@@ -61,13 +61,15 @@ export const UPPER_ISLAND_VIEWPOINT_ROTATION = new THREE.Euler(-2.85070580385856
 export const LEFT_TREE_VIEWPOINT_POSITION = new THREE.Vector3(-28.452673536195512, 3.1939029441428497, -20.404185986981727)
 export const LEFT_TREE_VIEWPOINT_ROTATION = new THREE.Euler(3.012590123791438, -1.124359065891715, 3.025113379716042)
 
-export const MOON_ISLAND_VIEWPOINT_POSITION = new THREE.Vector3(17.10625435187286, 6.795693566831701, -22.291599433447946)
-export const MOON_ISLAND_VIEWPOINT_ROTATION = new THREE.Euler(-2.9017021663177154, 0.7105115216526952, 2.9833919696530478)
+// Aimed at the contact hologram (config/contact.ts): looking down on the
+// carving of its stone, with the icon at eye level and the main island behind it.
+export const MOON_ISLAND_VIEWPOINT_POSITION = new THREE.Vector3(16.82, 6.03, -24.16)
+export const MOON_ISLAND_VIEWPOINT_ROTATION = new THREE.Euler(-2.702733354626287, 0.5995976228801286, 2.882658716272907)
 
 /** The rings you click, resting on the terrain itself. Rotated with the
  *  island, heights unchanged -- each one is still on the rock it was measured
  *  on. */
 export const UPPER_ISLAND_HOTSPOT_POSITION: [number, number, number] = [-7.93, 12.97, -13.82]
 export const LEFT_TREE_HOTSPOT_POSITION: [number, number, number] = [-13.5, 3.47, -14.17]
-export const MOON_ISLAND_HOTSPOT_POSITION: [number, number, number] = [12.68, 5.57, -18.69]
+export const MOON_ISLAND_HOTSPOT_POSITION: [number, number, number] = [13.1, 7.2, -19.25]
 export const HOME_HOTSPOT_POSITION: [number, number, number] = [-4.37, -1.8, 2.45]

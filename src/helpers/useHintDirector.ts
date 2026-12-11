@@ -38,9 +38,10 @@ const EVALUATE_INTERVAL_MS = 400
 export interface HintDirectorInput {
   /** The loading screen is done and the scene is live. */
   started: boolean
-  /** InteractionHint has been dismissed -- the "click to explore" beat is
-   *  over, so contextual nudges may begin. Ignored on touch, where that hint
-   *  is never rendered at all; see `introFinished` below. */
+  /** The visitor has moved the pointer or scrolled at least once, so the
+   *  scene is no longer untouched and contextual nudges may begin. Ignored
+   *  on touch, where a pointermove never arrives; see `introFinished`
+   *  below. */
   hasInteracted: boolean
   /** hotspotNav.current from page.tsx. */
   currentHotspot: string
@@ -72,12 +73,11 @@ export function useHintDirector({ started, hasInteracted, currentHotspot, portal
   const onScreen = useAtomValue(hintOnScreen)
   const coarse = useCoarsePointer()
 
-  // "The onboarding beat is over." On a mouse that's InteractionHint being
-  // dismissed, which happens on the first pointermove. On touch there is no
-  // pointermove until something is deliberately tapped -- and page.tsx doesn't
-  // render InteractionHint on coarse pointers anyway -- so waiting for it there
-  // means a phone visitor who never navigates never gets a discovery nudge at
-  // all. Nothing to wait behind, so don't wait.
+  // "The visitor has had a moment with the scene." On a mouse that is the
+  // first pointermove. On touch there is no pointermove until something is
+  // deliberately tapped, so waiting for it there means a phone visitor who
+  // never navigates never gets a discovery nudge at all. Nothing to wait
+  // behind, so don't wait.
   const introFinished = coarse || hasInteracted
 
   // Sticky "the user has done this" flags. Sticky matters: openPortalId goes
@@ -118,7 +118,7 @@ export function useHintDirector({ started, hasInteracted, currentHotspot, portal
 
   // The idle clock. Reset by anything that counts as the user engaging with
   // the scene -- a cloud, the guitar, arriving somewhere new, opening a
-  // portal, or the first pointer move that dismisses InteractionHint.
+  // portal, or the first pointer move over the scene.
   useEffect(() => {
     idleSince.current = performance.now()
   }, [musicOn, rainCount, currentHotspot, openPortal, introFinished, started])

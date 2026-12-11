@@ -87,8 +87,8 @@ interface JourneyRailProps {
  * wherever that lands.
  *
  * A tap flies a direct route (see routeBetween in config/journey.ts). It does
- * NOT scroll the itinerary to the destination: asked for Contact from Donate,
- * that would sweep the camera through Models on the way and announce a place
+ * NOT scroll the itinerary to the destination: asked for Contact from Projects,
+ * that would sweep the camera through Mini-Game on the way and announce a place
  * you did not choose.
  */
 export function JourneyRail({ labels, visible, horizontal, parkedAt, canTravel, onJump, onEnterPortal, enterableStops }: JourneyRailProps) {

@@ -12,7 +12,7 @@ import type { CvRequest, CvResponse } from "@/lib/sfm/cv.worker"
  *  heap, so a second would buy nothing and cost a lot.
  *
  *  LAZY, and that is the whole payload story. Constructing this is what
- *  fetches /wasm/opencv.js, so nothing outside /detection ever pays for it.
+ *  fetches /wasm/opencv.js, so nothing outside /projects/detection ever pays for it.
  */
 export class CvClient {
   private worker: Worker | undefined

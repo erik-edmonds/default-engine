@@ -6,7 +6,7 @@
  *  pointing at have existed in this repo the whole time, linked from nothing.
  *
  *  THIS TABLE IS NOW THE WRITE-UPS TOO, not just the card faces. Three of the
- *  four pages under app/(work) were byte-identical seventeen-word
+ *  four pages under app/projects/(work) were byte-identical seventeen-word
  *  placeholders ("You made it through the portal"), and the fix is not three
  *  hand-written pages that drift: the pages render from here, so a project is
  *  described in exactly one place. config/portals.ts states the same principle
@@ -72,17 +72,16 @@ export interface Project {
  *
  *  `work-02` IS DELIBERATELY ABSENT. It was the computer-vision write-up at
  *  /detection -- problem, approach, outcome, like the rest. That route is now
- *  a running demo (app/detection/) rather than a page of prose about one, so
- *  there is nothing here for it to render and an entry would only put a dead
- *  row in anything that lists this table. The gap in the id sequence is the
- *  record that it existed. */
+ *  a running demo (app/projects/detection/) rather than a page of prose about one, so
+ *  there is nothing here for it to render; it is in DEMOS below instead. The
+ *  gap in the id sequence is the record that it existed. */
 export const PROJECTS: Project[] = [
   {
     id: "work-05",
     label: "01",
     title: "A Lidar Annotation Pipeline",
     blurb: "Ten million points in, ground, canopy and crop rows out — scored against truth.",
-    href: "/annotation",
+    href: "/projects/annotation",
     accent: "#7fd4c1",
     count: 2600,
     bg: "#0b1a18",
@@ -112,7 +111,7 @@ export const PROJECTS: Project[] = [
     label: "02",
     title: "Gaussian Splatting",
     blurb: "Photographs in, a scene you can fly through out — in real time.",
-    href: "/gaussian",
+    href: "/projects/gaussian",
     accent: "#d9a7ff",
     count: 2200,
     bg: "#150f1c",
@@ -131,7 +130,7 @@ export const PROJECTS: Project[] = [
     label: "03",
     title: "Autonomous Driving",
     blurb: "Closed-loop driving policies, evaluated in CARLA.",
-    href: "/driving",
+    href: "/projects/driving",
     accent: "#7ce3b1",
     count: 1400,
     bg: "#0c1a16",
@@ -150,7 +149,7 @@ export const PROJECTS: Project[] = [
     label: "04",
     title: "The Election Map",
     blurb: "Every US county, by turnout and margin — interactive, in D3.",
-    href: "/election",
+    href: "/projects/election",
     accent: "#6fa8ff",
     count: 1800,
     bg: "#0d1b2a",
@@ -194,6 +193,18 @@ export const PROJECTS: Project[] = [
 // a frame rate, a route-completion score, a dataset size -- it belongs in
 // `outcome`, and it is the sentence that will do the most work on the page.
 // ---------------------------------------------------------------------------
+
+/** The work that runs rather than reads. Listed on /projects above the
+ *  write-ups; the point clouds join them there from lib/scans.ts, which is
+ *  where scans already live. */
+export const DEMOS: { id: string; title: string; blurb: string; href: string }[] = [
+  {
+    id: "detection",
+    title: "Structure from Motion",
+    blurb: "Point a camera at something and watch its shape and the camera's path come back, computed in your browser.",
+    href: "/projects/detection",
+  },
+]
 
 /** Vertical gap between cards in the pool, in world units.
  *

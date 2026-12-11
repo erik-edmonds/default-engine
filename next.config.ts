@@ -69,6 +69,21 @@ const nextConfig: NextConfig = {
     ];
   },
 
+  // THE WORK MOVED UNDER /projects. Permanent, unlike the /portfolio one
+  // described below, because none of these top-level names are wanted back:
+  // the move is what gives the work one address. /scan/:id is the one that
+  // matters, since it is the only deep link anybody is likely to have sent.
+  async redirects() {
+    return [
+      ...["annotation", "detection", "driving", "election", "gaussian"].map((slug) => ({
+        source: `/${slug}`,
+        destination: `/projects/${slug}`,
+        permanent: true,
+      })),
+      { source: "/scan/:id", destination: "/projects/scan/:id", permanent: true },
+    ];
+  },
+
   // NO REDIRECT ON /portfolio ANY MORE.
   //
   // There was a permanent 308 from /portfolio to /item/01, added when the page

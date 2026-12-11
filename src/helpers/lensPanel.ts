@@ -19,18 +19,35 @@
 
 import { useSyncExternalStore } from "react"
 
+import type { LensTurn } from "@/lib/lens/ask"
+
 export type LensStatus = "ready" | "thinking" | "offline"
 
 export interface LensState {
   open: boolean
-  /** The last thing asked, or null before anything has been. */
-  question: string | null
-  /** What has arrived of the answer so far. Grows chunk by chunk. */
-  answer: string
+  /** The whole conversation, oldest first. Empty before anything is asked.
+   *
+   *  `LensTurn` is imported rather than redeclared: the seam in lib/lens/ask.ts
+   *  already names the two roles, and a second definition here would be the
+   *  one that drifts. */
+  turns: LensTurn[]
   status: LensStatus
 }
 
-const EMPTY: LensState = { open: false, question: null, answer: "", status: "ready" }
+const NO_TURNS: LensTurn[] = []
+
+const EMPTY: LensState = { open: false, turns: NO_TURNS, status: "ready" }
+
+/** The same facts the panel renders, readable from a frame callback.
+ *
+ *  The hook below is React-rate, and the beacon's colour is frame-rate -- it
+ *  is damped per frame inside models/Beacon.tsx, which has no business
+ *  subscribing to a store that changes on every streamed chunk. Same split
+ *  cameraBase.ts and sunTracker.ts use for the same reason.
+ *
+ *  Written ONLY from commit(), so there is one source of truth and this is a
+ *  mirror of it rather than a second one. */
+export const lensLive = { open: false, thinking: false }
 
 /** Replaced wholesale on every change, never mutated.
  *
@@ -50,13 +67,14 @@ function commit(next: Partial<LensState>) {
   // whether they are changing anything.
   if (
     merged.open === state.open &&
-    merged.question === state.question &&
-    merged.answer === state.answer &&
+    merged.turns === state.turns &&
     merged.status === state.status
   ) {
     return
   }
   state = merged
+  lensLive.open = merged.open
+  lensLive.thinking = merged.status === "thinking"
   for (const fn of listeners) fn()
 }
 
@@ -97,26 +115,65 @@ export function closeLensPanel() {
   commit({ open: false })
 }
 
-/** A question goes in: her previous answer is cleared, not appended to.
+/** The orb's click once the island has been surveyed.
  *
- *  Only the latest exchange is kept. The panel floats over the one view this
- *  page exists to show, and a transcript that grows without limit becomes a
- *  wall in front of it -- the left/right split is what makes a single
- *  exchange read as a conversation. */
-export function startLensQuestion(question: string) {
-  commit({ question, answer: "", status: "thinking" })
+ *  A toggle rather than an open, because the panel already closes on any
+ *  press outside the card -- so an orb that only ever opened spent one press
+ *  closing and the click that followed it reopening, and read as a control
+ *  that did nothing. */
+export function toggleLensPanel() {
+  commit({ open: !state.open })
 }
 
+/** Clears the thread without closing the panel. The `New Chat` header is
+ *  what fires it, which is the only thing that label could honestly mean
+ *  once a conversation accumulates behind it. */
+export function resetLensThread() {
+  commit({ turns: NO_TURNS, status: "ready" })
+}
+
+/** A question goes in, and an empty answer goes in behind it.
+ *
+ *  BOTH turns are appended here. The empty assistant turn is what the panel
+ *  renders as the typing dots, so "she is composing" is a real position in
+ *  the thread rather than a separate piece of state that has to be kept in
+ *  step with one. */
+export function startLensQuestion(question: string) {
+  commit({
+    turns: [...state.turns, { role: "visitor", text: question }, { role: "assistant", text: "" }],
+    status: "thinking",
+  })
+}
+
+/** Appends to the open assistant turn.
+ *
+ *  Rebuilt, never mutated in place, for the identity reason this file's
+ *  header sets out: `useSyncExternalStore` compares by reference, and a turn
+ *  edited in place would leave the array pointing at the same object and the
+ *  panel showing a stale answer. */
 export function appendLensAnswer(chunk: string) {
-  commit({ answer: state.answer + chunk })
+  const last = state.turns[state.turns.length - 1]
+  if (!last || last.role !== "assistant") return
+  const turns = state.turns.slice(0, -1)
+  turns.push({ role: "assistant", text: last.text + chunk })
+  commit({ turns })
 }
 
 export function finishLensAnswer() {
   commit({ status: "ready" })
 }
 
+/** The seam threw. Her line goes into the turn that was waiting for an
+ *  answer, so an `Offline` pill never sits over an empty slot. */
 export function failLensAnswer(line: string) {
-  commit({ answer: line, status: "offline" })
+  const last = state.turns[state.turns.length - 1]
+  if (!last || last.role !== "assistant") {
+    commit({ turns: [...state.turns, { role: "assistant", text: line }], status: "offline" })
+    return
+  }
+  const turns = state.turns.slice(0, -1)
+  turns.push({ role: "assistant", text: line })
+  commit({ turns, status: "offline" })
 }
 
 /** SceneHint's `hintNode` in miniature, and for the reason stated there: the

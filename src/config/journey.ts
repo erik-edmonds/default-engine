@@ -27,9 +27,9 @@ import {
  *  flies through; a deep underside is not something you have to go around):
  *
  *      bearing     10..145    reach  15.6   tops out at y  -0.4
- *      bearing    150..170    reach  25.1   tops out at y   6.3   (moon island -- Donate)
- *      bearing    175..230    reach  34.0   tops out at y  17.8   (Contact's, the tall one)
- *      bearing    235..255    reach  26.3   tops out at y   5.8   (the left tree -- Models)
+ *      bearing    150..170    reach  25.1   tops out at y   6.3   (moon island -- Contact)
+ *      bearing    175..230    reach  34.0   tops out at y  17.8   (Mini-Game's, the tall one)
+ *      bearing    235..255    reach  26.3   tops out at y   5.8   (the left tree -- Projects)
  *      bearing    260..005    reach  15.4   tops out at y  -1.0
  *
  *  An earlier version of this table put the moon island at "bearings 120..135,
@@ -73,57 +73,54 @@ const STOP_VIEWPOINTS: Record<JourneyStopId, { position: THREE.Vector3; rotation
  *  its gaze on arrival; too long and it barely turns at all. */
 const LOOK_DISTANCE = 14
 
-/** Home, out around the right flank, behind the cluster to the far side, then
- *  a climb up to the high island. Bearings run 346 -> 40 -> 95 -> 128 -> 147
- *  (Donate) -> 172 -> 212 -> 239 (Models) -> 225 -> 203 (Contact): one sweep
- *  eastward and round the back, then a short double-back and rise, because
- *  Contact sits inside the arc that Models is on. */
+/** Where a travelling route looks: inward and slightly down, at a point on its
+ *  own bearing a fraction of the way in. The look point orbits with the camera,
+ *  so the cluster stays framed for the whole flight instead of sliding out of
+ *  shot the way a fixed target would.
+ *
+ *  0.55 is not a taste value -- it is what the rest of the scene already does.
+ *  Every destination's own authored aim sits at this radius ratio:
+ *
+ *      moon-island 0.51   left-tree 0.61   upper 0.57
+ *
+ *  An earlier 0.25 aimed twice as deep into the cluster as any of them, so the
+ *  whole mismatch had to be paid off in the final segment: the look target
+ *  moved 1.68x as far as the camera there against 0.25x everywhere else, which
+ *  is a portal snapping across the frame on arrival. */
+const ROUTE_LOOK_RADIUS = 0.55
+const ROUTE_LOOK_DROP = 0.55
+
+/** Where a camera out on the arc looks: inward and down, on its own bearing.
+ *  The shares are the ones the direct routes use. See ROUTE_LOOK_RADIUS. */
+function inward(bearing: number, radius: number, height: number): Waypoint {
+  const theta = THREE.MathUtils.degToRad(bearing)
+  const r = radius * ROUTE_LOOK_RADIUS
+  return { bearing, radius, height, look: [r * Math.sin(theta), height * ROUTE_LOOK_DROP, r * Math.cos(theta)] }
+}
+
+/** Home, out around the left flank to Projects, over the back to Mini-Game,
+ *  and down to Contact. Bearings run 346 -> 234 (Projects) -> 198 (Mini-Game)
+ *  -> 145 (Contact): one sweep, westward, that never doubles back. */
 const WAYPOINTS: Waypoint[] = [
   { stop: "home" },
-  // Close in. Terrain reaches only 15.5 through these bearings, so there is
-  // nothing out here to avoid -- an earlier 24 and 26 put the camera further
-  // from the island than either end of the leg, for no reason, across what is
-  // the longest passage in the journey.
-  //
-  // 18, not 20: the curve runs wider than its control points through here,
-  // pulled outward by the wide waypoint that follows, so 20 measured 22.6 on
-  // the path itself. These are the numbers to raise if the camera ever ends up
-  // clipping the island's skirt.
-  { bearing: 35, radius: 18, height: 1.5, look: [-0.17, -1, 1.99] },
-  { bearing: 90, radius: 19, height: 3, look: [0.17, 0, -1.99] },
-  // This used to be radius 37 at height 10, "because the moon island reaches
-  // r 33.6 through bearings 120-135". It does not -- it starts at bearing 133
-  // and reaches 25.1, and out here the terrain stops at r 14.8 and y -0.6. The
-  // old numbers swung the camera 17 units wider and 5 higher than anything
-  // required, and then had to come back in for the arrival: that out-and-back
-  // was the whole complaint about this leg.
-  { bearing: 123, radius: 24, height: 5, look: [9.36, 4, -15.25] },
-  // Where the moon island actually begins. Coming outside it HERE, rather than
-  // 20 degrees early, is what lets the radius climb once instead of twice.
-  { bearing: 135, radius: 29, height: 6.5, look: [11.53, 4, -17.06] },
-  { stop: "moon-island" },
-  // Behind everything. Contact's island stands to y 23 at r 28.7 around
-  // bearing 195, so this passes it at r 40 rather than over the top.
-  { bearing: 167, radius: 40, height: 9, look: [3.56, 3, -17.75] },
-  { bearing: 207, radius: 40, height: 8, look: [-8.22, 4, -20.8] },
+  inward(318, 18, 0.5),
+  inward(285, 21, 1.6),
+  inward(256, 31, 2.6),
   { stop: "left-tree" },
-  // The climb, and it has to happen BEHIND Contact rather than beside it.
-  // Contact's island occupies x -19..-8, z -27..-15, and its viewpoint sits at
-  // z -28.5, just outside that near face. A waypoint at z -26 (which is where
-  // this one started) put the approach on the island's side of the viewpoint,
-  // so the path slid along the face at 1.6 units -- closer than any
-  // destination gets. From further out in z the camera arrives from open
-  // water, turning in to the island rather than skimming it.
-  // ...and high, which is what keeps the turn at Models from being a cusp.
-  // Models is the one place the route has to reverse: it sits at bearing 239
-  // while Contact, the next stop, is back at 203, and the path already passed
-  // 203 on its way here. That reversal is inherent to the order of the
-  // destinations. Climbing hard on the way out turns it from a flat
-  // out-and-back into an ascending loop, which is both a gentler turn and a
-  // better arrival -- the camera rises over Contact's island and settles down
-  // onto the viewpoint rather than sidling up to it.
+  // The climb, and it has to happen BEHIND Mini-Game rather than beside it.
+  // Mini-Game's island occupies x -19..-8, z -27..-15, and its viewpoint sits at
+  // z -28.5, just outside that near face: coming straight across, the path
+  // slid along the face at 1.6 units. From out here the camera arrives from
+  // open water, turning in to the island rather than skimming it.
   { bearing: 211, radius: 43, height: 20, look: [-12.03, 9, -23.13] },
   { stop: "upper" },
+  // Back out the way it came, and UP first: there is a bush beside the
+  // viewpoint whose top is just below it, and a path that started down straight
+  // away went through it. Then round the tall island's flank.
+  inward(197, 36, 18.5),
+  inward(183, 40, 15),
+  inward(166, 36, 9),
+  { stop: "moon-island" },
 ]
 
 const FORWARD = new THREE.Vector3(0, 0, -1)
@@ -155,7 +152,7 @@ export const JOURNEY_LOOK = new THREE.CatmullRomCurve3(LOOKS, false, "centripeta
 
 // three's default is 200 samples for the whole curve, which over nine segments
 // is ~22 each. That is too coarse where the path turns hard (it doubles back
-// at Models), and the arc-length table is what makes getPointAt hold a
+// at Mini-Game), and the arc-length table is what makes getPointAt hold a
 // constant speed -- with the default the camera measurably sped up and slowed
 // down by 28% through that turn. Set before anything asks for a length, or the
 // table is built at the old resolution and cached.
@@ -186,7 +183,7 @@ export const JOURNEY_LENGTH = TOTAL_LENGTH
 
 /** The scroll fraction at which each destination is reached. Derived, not
  *  authored: the legs are different lengths and the camera holds a constant
- *  speed, so the long Donate->Models traverse simply takes more scrolling than
+ *  speed, so the long Home->Projects traverse simply takes more scrolling than
  *  the short ones. */
 export const JOURNEY_STOPS: { id: JourneyStopId; u: number; index: number }[] = WAYPOINTS.flatMap((w, i) =>
   "stop" in w ? [{ id: w.stop, u: CUMULATIVE[i] / TOTAL_LENGTH, index: i }] : [],
@@ -230,9 +227,9 @@ export function journeyPose(u: number, position: THREE.Vector3, look: THREE.Vect
 // screen's worth of scrolling before moving on -- without which you sweep past
 // the thing the destination exists for.
 //
-// Home and Contact get no band: Home is where the journey starts and Contact is
-// where the scroll runs out, so both already hold on their own.
-const DWELL_STOPS: JourneyStopId[] = ["moon-island", "left-tree"]
+// Home and Contact get no band: Home is where the journey starts and
+// Contact is where the scroll runs out, so both already hold on their own.
+const DWELL_STOPS: JourneyStopId[] = ["left-tree", "upper"]
 
 /** Screens of scrolling spent travelling, across the whole journey. */
 export const JOURNEY_TRAVEL_SCREENS = 12
@@ -333,8 +330,8 @@ export const JOURNEY_STOP_SCROLL: { id: JourneyStopId; scroll: number; holdUntil
 //
 // Tapping a destination on the rail flies straight there. Scrolling the whole
 // itinerary past every intermediate portal to reach the one you asked for is
-// the behaviour of a scrollbar, not of a menu, and Donate -> Contact in
-// particular would sweep through Models on the way -- announcing a place you
+// the behaviour of a scrollbar, not of a menu, and Home -> Contact in
+// particular would sweep through Projects and Mini-Game on the way -- announcing a place you
 // did not choose, twice, before delivering the one you did.
 //
 // Rather than hand-authoring six paths (and twelve, counting both directions),
@@ -364,42 +361,23 @@ const ROUTE_ARC: { bearing: number; radius: number }[] = [
   // Was 37, from a table that put the moon island here. It is not here -- it
   // starts at bearing 133 -- and this is open water to r 14.8.
   { bearing: 138, radius: 20 },  // reach 14.8
-  { bearing: 155, radius: 29 },  // reach 25.1  the moon island (Donate)
+  { bearing: 155, radius: 29 },  // reach 25.1  the moon island (Contact)
   { bearing: 170, radius: 29 },  // reach 24.4
   { bearing: 182, radius: 38 },  // reach 31.1
-  // Contact's island is the tall one: it stands to y 17.8, so there is no
+  // Mini-Game's island is the tall one: it stands to y 17.8, so there is no
   // going over it and the radius has to do all the work. These carry a wider
   // margin than the rest of the table for that reason -- a reach+4 here
   // measured 2.93 units of real clearance, because the bin maxima understate
   // a silhouette this ragged and height cannot make up the difference.
   { bearing: 200, radius: 41 },  // reach 34.0
   { bearing: 222, radius: 40 },  // reach 33.1
-  { bearing: 240, radius: 33 },  // reach 26.3  the left tree (Models)
+  { bearing: 240, radius: 33 },  // reach 26.3  the left tree (Projects)
   { bearing: 260, radius: 30 },  // reach 24.9
   { bearing: 280, radius: 20 },  // reach 15.1
   { bearing: 300, radius: 20 },  // reach 14.2
   { bearing: 320, radius: 20 },  // reach 15.3
   { bearing: 340, radius: 20 },  // reach 15.4
 ]
-
-/** Where a travelling route looks: inward and slightly down, at a point on its
- *  own bearing a fraction of the way in. The look point orbits with the camera,
- *  so the cluster stays framed for the whole flight instead of sliding out of
- *  shot the way a fixed target would.
- *
- *  0.55 is not a taste value -- it is what the rest of the scene already does.
- *  Every destination's own authored aim, and every wide waypoint on the scroll
- *  itinerary, sits at this radius ratio:
- *
- *      moon-island 0.51   left-tree 0.61   upper 0.57
- *      itinerary waypoints at 128/172/212 deg: 0.48 / 0.45 / 0.56
- *
- *  An earlier 0.25 aimed twice as deep into the cluster as any of them, so the
- *  whole mismatch had to be paid off in the final segment: the look target
- *  moved 1.68x as far as the camera there against 0.25x everywhere else, which
- *  is a portal snapping across the frame on arrival. */
-const ROUTE_LOOK_RADIUS = 0.55
-const ROUTE_LOOK_DROP = 0.55
 
 /** How much of the route at each end is spent blending the arc's own inward
  *  gaze into the destination's authored aim. Generous on purpose: the
@@ -423,8 +401,8 @@ const ROUTE_SAMPLE_DEG = 4
  *  scroll journey would leave you.
  *
  *  Short, because a long taper suppresses the lift exactly where it is most
- *  needed: Contact's island sits right beside Contact's own viewpoint, so at
- *  0.3 the first 43 degrees out of Contact had almost no lift and the route
+ *  needed: Mini-Game's island sits right beside Mini-Game's own viewpoint, so at
+ *  0.3 the first 43 degrees out of Mini-Game had almost no lift and the route
  *  passed the island at 3.56 units. The endpoints stay pinned either way --
  *  this only decides how fast the lift arrives once you have left one. */
 const ROUTE_LIFT_TAPER = 0.15
@@ -453,7 +431,7 @@ const smoothstep = (t: number) => t * t * (3 - 2 * t)
  *
  *  ROUTE_ARC is unchanged and still means the same thing; this only reads it
  *  differently. Treating its entries as waypoints to visit is what produced a
- *  radius profile that stepped 15 -> 18 -> 18 -> 37 -> 28 on the way to Donate.
+ *  radius profile that stepped 15 -> 18 -> 18 -> 37 -> 28 on the way to Contact.
  *  Treating them as a requirement to stay outside lets a route meet the
  *  constraint without adopting its shape. */
 function arcRequirement(bearing: number): number {
@@ -559,7 +537,7 @@ const ROUTE_CACHE = new Map<string, Route>()
  *  the world requires it. That ordering is the point. The previous version
  *  strung the clearance table's entries together as waypoints, which meant a
  *  route inherited the table's shape whether or not the terrain at that bearing
- *  had anything to do with where it was going -- Home to Donate swung out to
+ *  had anything to do with where it was going -- Home to Contact swung out to
  *  r37 for the moon island and back in to r28 over the last 20 degrees, a 25.7
  *  degree turn per 0.75 units of travel. Built this way the same trip turns
  *  6.8 degrees, and still clears the island.

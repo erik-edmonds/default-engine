@@ -19,8 +19,7 @@ import gsap from "gsap"
 
 import { PRESETS, TRANSITION_SECONDS, type TimeOfDay, type EnvironmentBlend } from "./environmentPresets"
 import { ISLAND_CAMERA_POSITION } from "@/config/positions"
-import { OPTICS_DIM } from "@/config/optics"
-import { opticsRun } from "@/helpers/optics"
+import { glowShare, litShare, skyShare, stageRun } from "@/helpers/stage"
 import { Sun } from "@/components/models/Sun"
 import { Moon } from "@/components/models/Moon"
 import { Campfire } from "@/components/models/Campfire"
@@ -490,7 +489,9 @@ export function Environment({
     // outgoingLight after totalDiffuse + totalSpecular + totalEmissiveRadiance
     // and contains no light term, so it survives bit-identical and GAINS
     // headroom as the terrain falls away beneath it.
-    const opticsDim = 1 - opticsRun.dim * (1 - OPTICS_DIM)
+    //
+    // The stage at Contact folds in here too: see helpers/stage.ts.
+    const opticsDim = litShare()
     const islandLight = (1 - paperShare * ISLAND_RIG_DIM) * opticsDim
 
     if (paperAmbientRef.current) paperAmbientRef.current.intensity = PAPER_LIGHT.ambientIntensity * paperShare
@@ -501,8 +502,8 @@ export function Environment({
     // a bright sky behind a dark island would read as the effect only half
     // happening. Scaled rather than given a brightness uniform, because there
     // is no third place these are read from.
-    skyMaterial.uniforms.uTop.value.set(b.skyTop).multiplyScalar(opticsDim)
-    skyMaterial.uniforms.uHorizon.value.set(b.skyHorizon).multiplyScalar(opticsDim)
+    skyMaterial.uniforms.uTop.value.set(b.skyTop).multiplyScalar(skyShare())
+    skyMaterial.uniforms.uHorizon.value.set(b.skyHorizon).multiplyScalar(skyShare())
 
     // THESE THREE ARE DEAD and have been since the paper world arrived. The
     // block near the end of this callback (search for paperFogColor) writes
@@ -575,7 +576,7 @@ export function Environment({
         CAMPFIRE_GLOW_DAMP,
         delta,
       )
-      campfireLightRef.current.intensity = campfireGlowRef.current
+      campfireLightRef.current.intensity = campfireGlowRef.current * (1 - stageRun.dim)
     }
     if (sunGroupRef.current) {
       const rad = (b.sunAngle * Math.PI) / 180
@@ -629,7 +630,7 @@ export function Environment({
     // THE STARS ARE DELIBERATELY NOT IN THIS. They are points rather than
     // areas, so they wash nothing out, and a dark sky with stars still in it
     // is what gives the survey somewhere to happen.
-    const surveyShare = furnitureShare * (1 - opticsRun.dim)
+    const surveyShare = furnitureShare * glowShare()
 
     // Hidden outright when faded out, not merely transparent. Both materials
     // are `transparent` with depthWrite left on, so an opacity-0 disc was
@@ -712,14 +713,14 @@ export function Environment({
     // and AgX hands that back as a brown most of the frame deep -- measurably
     // better than the undimmed sepia and still not dark. Fog is a haze ADDED
     // over distance, so it belongs with the other additive terms that go out
-    // entirely rather than with the lit world that stops at OPTICS_DIM. The
-    // ocean's hand-rolled fog takes the same factor, and has to.
+    // entirely rather than with the lit world that stops at OPTICS_DIM. 
     fogScratch.current.set(b.fogColor)
-    fog.color.lerpColors(fogScratch.current, paperFogColor.current, paperShare).multiplyScalar(1 - opticsRun.dim)
+    fog.color.lerpColors(fogScratch.current, paperFogColor.current, paperShare).multiplyScalar(glowShare())
     fog.near = THREE.MathUtils.lerp(b.fogNear, 600, paperShare)
     fog.far = THREE.MathUtils.lerp(b.fogFar, 1400, paperShare)
 
-    const lit = campfireLitRef.current
+    // Out, on the stage: a flame lights itself.
+    const lit = campfireLitRef.current && stageRun.dim < 0.5
     if (litCampfireRef.current) litCampfireRef.current.visible = lit
     if (deadCampfireRef.current) deadCampfireRef.current.visible = !lit
   })

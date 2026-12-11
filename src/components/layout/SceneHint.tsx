@@ -96,9 +96,9 @@ export function SceneHint() {
           transition: `opacity ${FADE_MS}ms ease`,
         }}
       >
-        {/* Same caption system as InteractionHint and HotspotJoystick's
-            direction readout: Nunito 600, uppercase, 0.08em tracking, 2px
-            corners, black glass. */}
+        {/* Same caption system as HotspotJoystick's direction readout:
+            Nunito 600, uppercase, 0.08em tracking, 2px corners, black
+            glass. */}
         <span
           className="hint-label font-nunito font-semibold text-xs sm:text-sm uppercase tracking-[0.08em] text-white rounded-[2px] px-4 py-2"
           style={{

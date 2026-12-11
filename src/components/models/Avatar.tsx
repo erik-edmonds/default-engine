@@ -3,7 +3,22 @@ import * as THREE from 'three'
 import { useRef, useEffect, useMemo } from 'react'
 import { useAnimations } from '@react-three/drei'
 import { SkeletonUtils } from 'three-stdlib'
+import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@/helpers/useGLTF'
+
+/** Scratch for the arm reflection below.
+ *
+ *  Module scope because the frame loop runs this sixty times a second and must
+ *  not allocate, and because a value built during render and then mutated in a
+ *  callback is what `react-hooks/immutability` exists to catch. Shared between
+ *  mounts safely: every one of these is written and consumed inside a single
+ *  iteration. */
+const FLIP = new THREE.Matrix4().makeScale(-1, 1, 1)
+const INV_AVATAR = new THREE.Matrix4()
+const INV_PARENT = new THREE.Matrix4()
+const LOCALISED = new THREE.Matrix4()
+const REFLECTED = new THREE.Matrix4()
+const TARGET = new THREE.Matrix4()
 
 export function Avatar(props: ThreeElements['group']) {
   const group = useRef<THREE.Group>(null)
@@ -78,33 +93,80 @@ export function Avatar(props: ThreeElements['group']) {
     actions["Idle"]?.reset().play()
   }, [actions])
 
-  // THE ARMS ARE LEFT EXACTLY AS THE RIG AND THE CLIP AUTHOR THEM, and that
-  // is a decision rather than an omission.
+  // REFLECT THE RIGHT ARM ONTO THE LEFT, IN WORLD SPACE, AFTER THE MIXER.
   //
-  // base.glb is asymmetric in two measurable ways. `upperarm_l` rests 31.2
-  // degrees away from the mirror of `upperarm_r` -- the clavicles mirror
-  // exactly under (x, -y, -z, w), so that convention is the rig's own and the
-  // shoulders simply do not follow it. And the left forearm and hand sit
-  // 0.209 / 0.201 from their parents against the right's 0.150 / 0.140, a left
-  // arm 41% longer than the right.
+  // base.glb's left arm is wrong in three ways at once, which is why two
+  // earlier attempts at this each fixed a third of it and looked worse:
   //
-  // Two corrections were tried here and both were rejected on sight:
+  //   upperarm_l sits 31.2 degrees off the mirror of upperarm_r
+  //   the left upper arm is 1.38x the right's length, the forearm 1.43x
+  //   the left shoulder joint sits 13cm forward of where the right one mirrors
   //
-  //   1. Writing the right bone's mirrored ABSOLUTE quaternion onto the left.
-  //      It squares the arms up and plants the left shoulder 31 degrees
-  //      outside the orientation its skin was bound for, which splays the
-  //      sleeve -- and the hoodie is one mesh across both shoulders, so both
-  //      sides read wrong.
-  //   2. Mirroring the clip's MOTION relative to each bone's own rest pose,
-  //      plus copying the right forearm and hand lengths onto the left. That
-  //      keeps every bone in the space its weights expect, and the silhouette
-  //      came out narrower and more sloped than the model is meant to be.
+  // THE MESH IS NOT THE PROBLEM, and that is what makes this fixable here.
+  // Measured off the asset: the skinned vertices are modelled in a T-pose and
+  // are very nearly symmetric -- the per-limb centroids of the vertices
+  // weighted to each arm differ from each other's mirror by 0.04 to 0.08,
+  // against bones that differ by up to 0.29. The geometry and the inverse bind
+  // matrices are fine. All of the asymmetry is in the node transforms and the
+  // clip, both of which this can overwrite.
   //
-  // The asymmetry is in the asset. Fixing it in a frame callback means fighting
-  // skin weights that were authored around it, and every version of that fight
-  // has looked worse than leaving it alone. If the arms are to match, the rig
-  // is the place -- rebind the left arm in Blender and re-export, and this file
-  // needs nothing at all.
+  // WHY WORLD SPACE AND NOT A LOCAL QUATERNION TRICK. Mirroring the right
+  // bone's local transform onto the left needs a convention -- negate x of the
+  // translation, negate y and z of the quaternion, and so on -- and four
+  // plausible conventions were tried against the real rig. The best of them
+  // still left 8 to 17cm between a joint and its mirror, because the spine the
+  // clavicles hang from is itself a little off the midline, so no purely local
+  // rule can produce a symmetric result. Reflecting the finished world matrix
+  // has no convention to get wrong:
+  //
+  //     target = A . S . A⁻¹ . worldOf(right) . (the same, as a basis change)
+  //     local  = worldOf(left's parent)⁻¹ . target
+  //
+  // where S negates x in the AVATAR's own space, not the scene's -- hence the
+  // round trip through `model.matrixWorld`. Whatever the clip does to the
+  // right arm, the left arm is its reflection, exactly, including bone
+  // lengths; and because the bones are driven rather than the skin, the
+  // weights are never fought.
+  //
+  // TOP-DOWN, and each bone's world matrix is refreshed by hand as it is
+  // written, because the next bone in the chain reads it as its parent.
+  //
+  // AFTER THE MIXER: drei's useAnimations registers its frame callback inside
+  // the hook above, so this one -- registered later, at the same priority --
+  // runs after it and has the last word.
+  const arms = useMemo(() => {
+    const pairs: { l: THREE.Object3D; r: THREE.Object3D }[] = []
+    for (const bone of ["clavicle", "upperarm", "lowerarm", "hand"]) {
+      const l = model.getObjectByName(`${bone}_l`)
+      const r = model.getObjectByName(`${bone}_r`)
+      if (l && r) pairs.push({ l, r })
+    }
+    return pairs
+  }, [model])
+
+  useFrame(() => {
+    if (arms.length === 0) return
+    // The mixer wrote local rotations; nothing has propagated them yet.
+    model.updateMatrixWorld(true)
+    INV_AVATAR.copy(model.matrixWorld).invert()
+
+    for (const { l, r } of arms) {
+      // Right bone, expressed in avatar space.
+      LOCALISED.multiplyMatrices(INV_AVATAR, r.matrixWorld)
+      // Reflected there, then carried back out to the scene.
+      REFLECTED.multiplyMatrices(FLIP, LOCALISED).multiply(FLIP)
+      TARGET.multiplyMatrices(model.matrixWorld, REFLECTED)
+      // And finally expressed in the left bone's own parent's space.
+      INV_PARENT.copy((l.parent as THREE.Object3D).matrixWorld).invert()
+      TARGET.premultiply(INV_PARENT)
+      TARGET.decompose(l.position, l.quaternion, l.scale)
+      // Not updateMatrixWorld(true): that walks the whole arm below this bone
+      // using locals this loop is about to overwrite anyway. One multiply is
+      // all the next iteration needs.
+      l.updateMatrix()
+      l.matrixWorld.multiplyMatrices((l.parent as THREE.Object3D).matrixWorld, l.matrix)
+    }
+  })
 
   return (
     <group ref={group} {...props} dispose={null}>

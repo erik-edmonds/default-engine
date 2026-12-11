@@ -11,12 +11,10 @@ import "./styles.css"
  *  the island, and metadata that is per-page rather than inherited from the
  *  homepage's "interactive 3D portfolio", which describes none of these.
  *
- *  A ROUTE GROUP, SO THE FOLDER IS NOT IN THE URL. These lived under
- *  /portfolio/<slug> behind an index page listing all four. The index is gone
- *  and the pages are top-level -- /detection, /annotation, /gaussian,
- *  /driving, /election -- because the island's portals are how the work is
- *  reached, and a section wrapper that nothing links to is just a longer URL.
- *  `(work)` keeps them sharing this frame without appearing in it.
+ *  A ROUTE GROUP, SO `(work)` IS NOT IN THE URL: these are /projects,
+ *  /projects/annotation and so on. The group is what lets the pages made of
+ *  words share this frame while /projects/detection and /projects/scan/[id],
+ *  which are full-bleed canvases, sit beside it and stay out of it.
  *
  *  The root layout already pins the home logo at top-left on every route, so
  *  there is a way out of here even with JavaScript disabled; the text link

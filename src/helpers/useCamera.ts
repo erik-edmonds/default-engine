@@ -11,7 +11,7 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react"
  *  and for them VR is not broken, it simply does not apply. A dead control is
  *  worse than no control.
  *
- *  That reasoning inverts here. On /detection the camera IS the feature, and
+ *  That reasoning inverts here. On /projects/detection the camera IS the feature, and
  *  `navigator.mediaDevices` being undefined is almost never missing hardware
  *  -- it is an INSECURE ORIGIN. Any plain-http:// page gets `undefined`, and
  *  this project is served over LAN http during development

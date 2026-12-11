@@ -1,6 +1,6 @@
 /** What each portal contains, and where it goes.
  *
- *  The journey exists to arrive at these three, and until now all three held
+ *  The journey exists to arrive at these, and for a long time all of them held
  *  the same `earth.glb` at three different scales with another artist's name
  *  printed on the face -- a credit inherited verbatim from the drei portals
  *  example, where it belongs to that example's pickles/tea/orange models. The
@@ -10,11 +10,14 @@
  *  the ring marker, the portal face and the panel behind it all read from here.
  */
 
-/** The island waypoint a portal stands in front of. */
-export type PortalHotspotId = "left-tree" | "moon-island" | "upper"
+/** The island waypoint a portal stands in front of.
+ *
+ *  `moon-island` is a destination with NO portal: the contact hologram stands
+ *  there instead. See config/contact.ts. */
+export type PortalHotspotId = "left-tree" | "upper"
 
 /** Which interior renders inside the portal's own scene. */
-export type PortalInteriorKind = "points" | "water" | "avatar" | "globe" | "minigame" | "vr" | "phone"
+export type PortalInteriorKind = "points" | "water" | "avatar" | "globe" | "minigame" | "vr"
 
 export type PortalDestination =
   /** Entering offers a link out to another page. */
@@ -26,9 +29,6 @@ export type PortalDestination =
   | { kind: "prose"; paragraphs: string[] }
   /** Entering offers nothing yet, and says so rather than pretending. */
   | { kind: "pending"; note: string }
-  /** Entering opens a point cloud, in a headset or on screen. The viewer is
-   *  its own route with its own canvas -- see components/scan. */
-  | { kind: "scan"; scanId: string; label: string; note: string }
   /** Entering shows a gallery of places, and the panel is driven by what you
    *  hover rather than by this table.
    *
@@ -67,10 +67,8 @@ export interface PortalDefinition {
 // Both live here, together, so they are one edit rather than a hunt:
 //
 //   1. CONTACT_LINKS is now real -- nothing to do there.
-//   2. ABOUT_PARAGRAPHS below is the About portal's copy. It currently holds
-//      the one true line the portal already had; you said you would write the
-//      real thing. Replacing it is this one array -- nothing else moves, and
-//      the panel sizes itself to however many paragraphs you give it.
+//   2. ABOUT_PARAGRAPHS below is the About Me tab's copy. Replacing it is this
+//      one array -- nothing else moves.
 // ---------------------------------------------------------------------------
 
 /** The real ones, supplied by Erik. Published deliberately and on request --
@@ -88,18 +86,11 @@ export const CONTACT_LINKS_ARE_PLACEHOLDERS = CONTACT_LINKS.some(
   (l) => l.href.includes("example.com") || l.href.includes("your-handle"),
 )
 
-/** The About portal's copy.
- *
- *  THREE PARAGRAPHS, AND A CEILING. The panel is 42ch wide and sits in the
- *  bottom third of the frame over a live point cloud
- *  (PortalDestination.tsx), so this is a caption, not an essay -- past about
- *  three short paragraphs it covers the interior it is captioning. More
- *  depth belongs at /portfolio, which has a column and room to use it.
+/** The About Me tab's copy (layout/SiteMenu.tsx).
  *
  *  Every line here is true of what is in this repository or of what Erik has
- *  said. Nothing about employers, dates or titles appears, because none of
- *  that is anywhere in the repo and it is not mine to invent -- that is the
- *  one paragraph still worth adding here, and it is yours to write. */
+ *  said. Nothing about employers, dates or titles appears, by his choice: the
+ *  tab is prose, and the career detail is something to ask Brema for. */
 export const ABOUT_PARAGRAPHS: string[] = [
   "Data scientist. I work where a model has to meet the world — scenes reconstructed from photographs, driving policies tested in simulation, detectors scored on the cases that actually matter.",
   "Also a digital nomad and a certified scuba diver, which between them explain most of the choices made on this island.",
@@ -110,7 +101,7 @@ export const PORTALS: PortalDefinition[] = [
   {
     id: "01",
     hotspotId: "left-tree",
-    title: "Models",
+    title: "Projects",
     credit: "lidar · annotated in VR",
     bg: "#06222b",
     // THE WATER IS SHELVED, NOT DELETED.
@@ -122,51 +113,18 @@ export const PORTALS: PortalDefinition[] = [
     // the entire restoration.
     //
     // What replaces it is the thing this site is now for: a VR headset you
-    // can walk up to, which opens a real lidar scan.
+    // can walk up to.
     interior: "vr",
-    blurb: "Ten million lidar points, streamed straight out of a cloud-optimized point cloud and drawn in your browser.",
-    destination: {
-      kind: "scan",
-      scanId: "autzen",
-      label: "Explore a scan",
-      // Said plainly, because it is true and it is the point: a headset makes
-      // this better but is not required, and Phase 0 is desktop-first. The
-      // earlier draft said "headset required", which would have been a lie.
-      note: "Opens in your browser. A VR headset is optional.",
-    },
+    blurb: "A lidar scan you can walk through in a headset, computer vision running in your browser, and the write-ups behind them.",
+    // The whole of the work rather than one scan. It went straight to
+    // /scan/autzen, which left every other project reachable only by typing.
+    destination: { kind: "route", href: "/projects", label: "See the projects" },
   },
-  {
-    id: "02",
-    hotspotId: "moon-island",
-    title: "Reconstruction",
-    credit: "a phone video · structure from motion",
-    // Dark, and it stays dark for a new reason. The value was tuned for an
-    // unlit point cloud that washed out on the old #f0f0f0; what is in here
-    // now is a lit model whose own rig does the work (PhoneInterior), and a
-    // deep blue-black is what lets a sparse reconstruction read against it.
-    bg: "#0d1b2a",
-    // THE TRAVEL GLOBE IS SHELVED, NOT DELETED.
-    //
-    // This portal was a gallery of places -- earth.glb turning, with pins on
-    // Vietnam and Thailand, driven by config/places.ts. The whole of that
-    // machinery stays in the tree and stays compiling: places.ts,
-    // helpers/useGlobeDrag.ts, helpers/globeMarker.ts,
-    // components/layout/GlobeMarker.tsx, components/models/Earth.tsx, the
-    // `places` branch of PortalDestination and the .globe-pin rules in
-    // globals.css. They are simply unreferenced now, exactly as
-    // `PointCloudInterior` and the entire water subsystem already are.
-    // Changing this one line is the whole detachment, and putting it back is
-    // the whole restoration -- the same contract portal 01 above records for
-    // the water.
-    //
-    // What replaces it is a computer-vision project, and the phone is both its
-    // sensor and the only prop that says the input was something anybody could
-    // shoot. A globe no longer describes what is behind this glass.
-    interior: "phone",
-    blurb:
-      "A handheld video, turned into the objects that are actually in the room — then searchable by any words you like, with no fixed list of classes.",
-    destination: { kind: "route", href: "/detection", label: "Search it in 3D" },
-  },
+  // THERE IS NO "02", AND THE GAP IS DELIBERATE. It was Reconstruction, on the
+  // moon island, opening /detection -- which is on the /projects page with
+  // everything else now. Contact stands in its place, as an object in the world
+  // rather than a window onto one. "03" keeps its id because /item/03 is a URL
+  // people can have shared.
   {
     id: "03",
     hotspotId: "upper",
@@ -180,7 +138,7 @@ export const PORTALS: PortalDefinition[] = [
     // same models /mini-game loads, turning slowly -- no physics world, see
     // MiniGameInterior.
     interior: "minigame",
-    // A ROUTE, LIKE MODELS, AND FOR THE SAME REASON.
+    // A ROUTE, LIKE PROJECTS, AND FOR THE SAME REASON.
     //
     // This portal was "Contact" and offered CONTACT_LINKS. It is now the
     // mini-game, and the three things a portal says -- its title, its blurb
@@ -190,8 +148,7 @@ export const PORTALS: PortalDefinition[] = [
     // scene without running a second simulation behind the first.
     //
     // The contact links did not vanish with it: CONTACT_LINKS is still the
-    // one table of them, and the sky journey's own contact card renders from
-    // it.
+    // one table of them, and the contact hologram renders from it.
     blurb: "A little car racing game. Drive it with WASD.",
     destination: { kind: "route", href: "/mini-game", label: "Play it" },
   },

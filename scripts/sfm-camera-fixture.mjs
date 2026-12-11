@@ -42,7 +42,7 @@ mkdirSync(OUT, { recursive: true })
 const browser = await chromium.launch({ headless: true, args: ["--use-angle=metal"] })
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage()
 
-await page.goto(`${BASE}/detection?overlay=0`, { waitUntil: "domcontentloaded" })
+await page.goto(`${BASE}/projects/detection?overlay=0`, { waitUntil: "domcontentloaded" })
 console.log("  waiting for the rendered sequence…")
 for (let i = 0; i < 40; i++) {
   await page.waitForTimeout(2000)

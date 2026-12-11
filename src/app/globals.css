@@ -119,48 +119,6 @@ body {
   }
 }
 
-/* Traces a small circle at constant speed (linear, not eased) -- the hand
-   pointer itself orbits, the way a fingertip would while dragging in a
-   circle, matching the reference clip's own looping hand gesture. */
-@keyframes hint-hand-loop {
-  0% { transform: translate(30px, 0); }
-  12.5% { transform: translate(21px, 21px); }
-  25% { transform: translate(0, 30px); }
-  37.5% { transform: translate(-21px, 21px); }
-  50% { transform: translate(-30px, 0); }
-  62.5% { transform: translate(-21px, -21px); }
-  75% { transform: translate(0, -30px); }
-  87.5% { transform: translate(21px, -21px); }
-  100% { transform: translate(30px, 0); }
-}
-
-.hint-icon {
-  animation: hint-hand-loop 2.4s linear infinite;
-}
-
-/* The touch variant of the same hint. The orbit above says "drag around";
-   travel is what this site's touch navigation actually takes, so the hand
-   runs up the screen and fades at each end -- a swipe, repeated, rather than
-   a circle. Eased rather than linear so it reads as a stroke with a lift-off
-   at the end of it instead of a conveyor belt. */
-@keyframes hint-hand-swipe {
-  0% { transform: translate(0, 34px); opacity: 0; }
-  20% { opacity: 1; }
-  75% { opacity: 1; }
-  100% { transform: translate(0, -34px); opacity: 0; }
-}
-
-.hint-icon-swipe {
-  animation: hint-hand-swipe 1.9s cubic-bezier(0.4, 0, 0.3, 1) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hint-icon,
-  .hint-icon-swipe {
-    animation: none;
-  }
-}
-
 /* JourneyRail -- where you are in the scroll journey, on touch.
 
    Deliberately quiet. An earlier version used the scene's glass language --
@@ -1155,8 +1113,16 @@ html[data-keyboard="true"] .keyboard-rail {
    --------------------------------------------------------------------------- */
 .site-menu-button {
   position: relative;
-  width: 56px;
-  height: 56px;
+  /* 52, NOT 56, and the cube beside it is 56 -- this is deliberate and was
+     measured before it was changed. Both buttons were already exactly the
+     same box; the menu still read as the bigger of the two, because an
+     opaque white square next to a translucent 12px-rounded one looks larger
+     than it is. The four pixels buy optical parity at the cost of pixel
+     parity: the row is items-center, so the cube now stands 2px proud above
+     and below. Match PhaseCube's radius instead if that trade ever reads
+     worse than the one it replaced. */
+  width: 52px;
+  height: 52px;
   display: grid;
   place-items: center;
   border: 0;
@@ -1399,6 +1365,8 @@ html[data-keyboard="true"] .keyboard-rail {
 
 /* --- the tips ------------------------------------------------------------ */
 .menu-tip { margin: 0; font-size: 0.9rem; line-height: 1.65; color: rgba(255,255,255,0.78); min-height: 6rem }
+.menu-about p { margin: 0 0 1rem; font-size: 0.9rem; line-height: 1.65; color: rgba(255,255,255,0.78) }
+.menu-about p:last-child { margin-bottom: 0 }
 .menu-arrows {
   display: flex;
   align-items: center;
@@ -1435,6 +1403,8 @@ html[data-keyboard="true"] .keyboard-rail {
 @media (max-width: 720px) {
   .menu-panel { flex-direction: column; max-height: 88dvh }
   .menu-figure { flex: 0 0 150px }
+  /* Cropped to a strip here, and a centred strip of a portrait is a chest. */
+  .menu-figure img[src$="about.jpg"] { object-position: 50% 14% }
   /* The columns stack here, so there is no right-hand column to sit over --
      the tabs go back to the left edge. */
   .menu-tabs { margin-left: 0 }
@@ -1781,7 +1751,7 @@ html[data-keyboard="true"] .keyboard-rail {
 }
 
 /* ---------------------------------------------------------------------------
-   The structure-from-motion demo -- app/detection/.
+   The structure-from-motion demo -- app/projects/detection/.
 
    Full bleed and fixed, like .scan-stage and .racing-stage. This route is a
    canvas, not a document: it deliberately left the (work) route group so that
@@ -1944,7 +1914,7 @@ html[data-keyboard="true"] .keyboard-rail {
 }
 
 /* ---------------------------------------------------------------------------
-   Live camera mode -- app/detection/LiveCamera.tsx.
+   Live camera mode -- app/projects/detection/LiveCamera.tsx.
 
    Three layers in one stacking context, back to front: the video, the 2D
    overlay of tracked corners, and the transparent WebGL canvas holding the
@@ -2080,15 +2050,62 @@ html[data-keyboard="true"] .keyboard-rail {
   color: rgba(255, 255, 255, 0.92);
 }
 
+/* `New Chat` is a control once there is a thread to clear. It looks like the
+   label it used to be until there is something to do, which is the whole
+   point: nothing in the header should invite a press that does nothing. */
+.lens-reset {
+  transition: color 140ms ease;
+}
+
+.lens-reset:not(:disabled):hover,
+.lens-reset:not(:disabled):focus-visible {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* The conversation's scroll region.
+   -------------------------------------------------------------------------
+   The mask fades the first and last few pixels, so a line cut off by the
+   scroll edge reads as "there is more above this" rather than as text that
+   has been clipped by mistake. A mask rather than two overlay elements: the
+   bubbles behind it are translucent and tinted, and a gradient painted over
+   them in the panel's own black would tint them again.
+
+   The scrollbar is hidden rather than styled. It would be a bright system
+   chrome bar down the inside edge of a frame whose whole job is to look like
+   an instrument, and the mask already says the region scrolls. */
+.lens-thread {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  scrollbar-width: none;
+}
+
+.lens-thread::-webkit-scrollbar {
+  display: none;
+}
+
 /* The one focus ring in the panel, in the site accent. Keyboard only: a
    mouse user who has just clicked a starter does not need to be told where
    the focus went. */
 .lens-starter:focus-visible,
-.lens-input:focus-visible {
+.lens-input:focus-visible,
+.lens-reset:focus-visible {
   outline: 1px solid #d25a1a;
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lens-starter { transition: none; }
+  .lens-starter,
+  .lens-reset { transition: none; }
 }

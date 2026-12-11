@@ -2,6 +2,8 @@ import { useRef, useMemo, useEffect } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 
+import { stageRun } from '@/helpers/stage'
+
 // Simple JavaScript replacement for GLSL's step function
 const jsStep = (edge: number, value: number) => (value >= edge ? 1 : 0)
 
@@ -40,6 +42,8 @@ export function SplashParticles({ count = 350 }) {
 
   useFrame((state, delta) => {
     if (!meshRef.current) return
+    // Unlit, so it would be the brightest thing on a dark stage.
+    ;(meshRef.current.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - stageRun.dim)
     const clampedDelta = Math.min(delta, 0.1)
 
     particles.forEach((p, i) => {

@@ -21,9 +21,9 @@ import { atom } from "jotai"
 // to get back out. They are instructions about the state you are in, pinned to
 // the thing that changes it.
 //
-// Deliberately separate from the existing InteractionHint: that one is the
-// single "the scene is interactive at all" onboarding beat and finishes long
-// before either of these can fire.
+// They replaced a single "the scene is interactive at all" onboarding
+// caption, which said the same thing to everybody at the same moment and sat
+// over the scene to do it.
 
 export type HintId = "portalEnter" | "portalExit"
 
@@ -80,7 +80,7 @@ export const HINTS: Record<HintId, { fine: string; coarse: string }> = {
 export const HOME_BUTTON_HINT_ANCHOR = { left: 88, top: 48 } as const
 
 /** Floor, so a hint satisfied almost immediately still reads as deliberate
- *  rather than as a flicker. Matches InteractionHint's own MIN_VISIBLE_MS. */
+ *  rather than as a flicker. */
 export const HINT_MIN_VISIBLE_MS = 2000
 /** Ceiling, so an ignored hint retires instead of nagging. Counts visible time
  *  only -- see hintOnScreen. */

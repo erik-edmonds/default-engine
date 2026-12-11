@@ -13,6 +13,26 @@
  *  for why). helpers/orientedBounds.ts reads matrixWorld, so the chain applies
  *  itself and this table never has to care which regime a target is in. */
 
+export type LensTargetKind = "scene" | "hud" | "page" 
+export interface LensTarget {
+  id: string,
+  route: string,
+  kind: LensTargetKind,
+  label: string,
+  description: string
+}
+
+export const LENS_TARGETS: LensTarget[] = [
+  { id: "ring.models", route: "/", kind: "scene", label: "Projects Ring",
+    description: "Flies the camera to the Projects portal." },
+  { id: "hud.time-cube", route: "/", kind: "hud", label: "Time-Of-Day Cube",
+    description: "Changes the time of day on the island." },
+  { id: "detection.stat.path-error", route: "/projects/detection", kind: "page", label: "Scene Reconstruction",
+    description: "created from computer vision and structure from motion" },
+  { id: "vr.annotation", route: "/projects/scan/autzen", kind: "page", label: "Annotation of point cloud data",
+  description: "COPC rendering of pointcloud data in a VR headset, annotated." }
+]
+
 export type OpticsClass =
   /** The one person. */
   | "avatar"
@@ -166,7 +186,7 @@ export const OPTICS_TARGETS: OpticsTarget[] = [
   //           measured 26 x 20 x 27
   //   left:   ["Icosphere002_13", "BigTree_8", "RockTree_28"]
   //   fourth: ["Icosphere004_15"]
-  { id: "island-moon", cls: "object", label: "Island", nodes: ["Icosphere003_14", "RockTree001_29"] },
+  { id: "island-moon", cls: "object", label: "Island", nodes: ["Icosphere003_14"] },
 
   // --- weather ---
   // Forty-two of them, one label. Labelling some but not all would read as
