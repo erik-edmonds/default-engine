@@ -1,6 +1,7 @@
 import * as THREE from "three"
 
 import { OPTICS_WAVE_COLOR } from "@/config/optics"
+import { CLOUD_SHADE_GLSL, cloudShade } from "@/lib/cloudShade"
 
 /** THE SURVEY WAVE, injected into materials that already exist.
  *
@@ -97,12 +98,14 @@ uniform float uScanEdgeGain;
 uniform float uScanTrailMix;
 uniform float uScanTrailAdd;
 varying vec3  vScanWorld;
+${CLOUD_SHADE_GLSL}
 `
 
 // `luminance()` is NOT declared here and must not be: three injects it into
 // every fragment prefix unconditionally, built from ColorManagement's own
 // coefficients. Declaring it again is a redefinition error.
 const FRAG_BODY = /* glsl */ `
+	outgoingLight *= cloudLight( vScanWorld );
 	if ( uScanAmp > 0.0 ) {
 		float sd = distance( vScanWorld, uScanOrigin );
 		float sb = uScanRadius - sd;            // > 0 once the front has passed
@@ -179,7 +182,7 @@ function scanOnBeforeCompile(shader: {
   fragmentShader: string
   uniforms: Record<string, unknown>
 }) {
-  Object.assign(shader.uniforms, scanUniforms)
+  Object.assign(shader.uniforms, scanUniforms, cloudShade)
 
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", `#include <common>\n${VERT_PARS}`)
@@ -211,7 +214,7 @@ function scanOnBeforeCompile(shader: {
  *  compiled program, non-deterministically. Naming the key forces a second
  *  variant to be named too. */
 function scanProgramCacheKey() {
-  return "optics-v1"
+  return "optics-v2"
 }
 
 /** Patch every standard material under `root`.

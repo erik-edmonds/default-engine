@@ -219,6 +219,7 @@ export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: Reac
                 a hotspot -- a control that looks live and does nothing. */}
             <Hologram
                 scale={0.5}
+                beaconScale={0.26}
                 position={[-0.38, -2.75, 8.18]}
                 onActivate={startOptics}
             />

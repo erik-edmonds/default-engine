@@ -18,7 +18,23 @@
 // forward in one direction instead of ever reversing.
 export interface EnvironmentBlend {
   skyTop: string
+  /** Between the two: what keeps a sunset from going straight from orange to
+   *  blue by way of brown. */
+  skyMid: string
   skyHorizon: string
+  /** The water's three tones: most of it, and what some of it lightens and
+   *  darkens to. It is lit as well, and an orange light on teal is olive. */
+  seaTone: string
+  seaLight: string
+  seaDark: string
+  /** How far the sea keeps its own color whatever color lights it, 0 to 1. */
+  seaHold: number
+  /** Sparkle on the sea, and the road of it under the sun. */
+  glintColor: string
+  glint: number
+  sunRoad: number
+  /** How dark the shadows of passing clouds are. */
+  cloudShade: number
   ambientColor: string
   ambientIntensity: number
   hemiSky: string
@@ -50,11 +66,11 @@ export interface EnvironmentBlend {
   rimX: number
   rimY: number
   rimZ: number
-  // FILL -- the camera-side modelling light. Every preset's key (dirX/Y/Z) has
-  // a negative Z while the camera sits at z = +14.57, which makes the key a
-  // three-quarter BACK light in all four phases: nothing was lighting the side
-  // of anything that faces the viewer except ambientLight, the one light in
-  // three.js with no normal dependence at all. That's the definition of flat.
+  // FILL -- the camera-side modelling light. The key used to stand behind
+  // everything in all four phases, so that nothing lit the side that faces the
+  // viewer but ambientLight, which has no normal dependence at all. That's the
+  // definition of flat. The key has come round to the front since, except at
+  // night, and this is still what lights the side it does not reach.
   // This is the sky/ground bounce that opens up the shadow side, and it's why
   // ambientIntensity could come down so far across the board.
   fillColor: string
@@ -83,13 +99,22 @@ export type TimeOfDay = "dawn" | "day" | "evening" | "night"
 
 export const PRESETS: Record<TimeOfDay, EnvironmentBlend> = {
   dawn: {
+    seaHold: 0.65,
+    skyMid: "#d9a0c4",
+    seaTone: "#3b93b4",
+    seaLight: "#86c3d6",
+    seaDark: "#2b739c",
+    glintColor: "#ffe0c0",
+    glint: 0.5,
+    sunRoad: 0.25,
+    cloudShade: 0.12,
     // Cool lavender-blue zenith easing into a warm, hazy pink/peach
     // horizon -- the sun is barely up (see sunAngle below), so the sky's
     // own gradient carries most of "sunrise," unlike day's more uniform
     // blue.
-    skyTop: "#4a6fa5",
-    skyHorizon: "#ffc9a8",
-    ambientColor: "#f0d3d9",
+    skyTop: "#3a69b8",
+    skyHorizon: "#ffc48f",
+    ambientColor: "#e6cfe6",
     // Cut hard (0.34 -> 0.10) across every preset now that there's a real
     // directional fill below. Ambient is the only light with zero normal
     // dependence, so every unit of it is a unit of flatness -- and, worse for
@@ -102,13 +127,13 @@ export const PRESETS: Record<TimeOfDay, EnvironmentBlend> = {
     hemiGround: "#3a2a2a",
     hemiIntensity: 0.22,
     dirColor: "#ffcba4",
-    dirIntensity: 2.25,
+    dirIntensity: 2.6,
     // Low and grazing like evening's key light, but from the opposite
     // horizontal side -- sunrise, not sunset.
     dirX: 22,
     dirY: 18,
-    dirZ: -12,
-    fogColor: "#f5d5c8",
+    dirZ: 8,
+    fogColor: "#dcb4c8",
     fogNear: 24,
     fogFar: 95,
     campfireColor: "#ff7a30",
@@ -149,7 +174,7 @@ export const PRESETS: Record<TimeOfDay, EnvironmentBlend> = {
     fillY: 9,
     fillZ: 18,
     kickColor: "#ffd9b0",
-    kickIntensity: 0.3,
+    kickIntensity: 0.5,
     kickX: 14,
     kickY: 3,
     kickZ: 16,
@@ -157,19 +182,28 @@ export const PRESETS: Record<TimeOfDay, EnvironmentBlend> = {
     flareOpacity: 0,
   },
   day: {
-    skyTop: "#1a6bab",
-    skyHorizon: "#eaf7ff",
+    seaHold: 0.55,
+    skyMid: "#38a9ee",
+    seaTone: "#0fa3bd",
+    seaLight: "#4fd3d8",
+    seaDark: "#0c81a6",
+    glintColor: "#ffffff",
+    glint: 1,
+    sunRoad: 0,
+    cloudShade: 0.42,
+    skyTop: "#0a63c9",
+    skyHorizon: "#8fe3ee",
     ambientColor: "#dff2ff",
     ambientIntensity: 0.08,
     hemiSky: "#bfe9ff",
-    hemiGround: "#3a2a20",
-    hemiIntensity: 0.18,
+    hemiGround: "#8a7a5c",
+    hemiIntensity: 0.5,
     dirColor: "#fff6e2",
-    dirIntensity: 2.75,
-    dirX: 25,
-    dirY: 40,
-    dirZ: -15,
-    fogColor: "#dff8fc",
+    dirIntensity: 3,
+    dirX: 26,
+    dirY: 34,
+    dirZ: 8,
+    fogColor: "#9fdcf2",
     fogNear: 28,
     fogFar: 120,
     campfireColor: "#ff7a30",
@@ -193,46 +227,52 @@ export const PRESETS: Record<TimeOfDay, EnvironmentBlend> = {
     // Open sky blue. The key-to-fill ratio here works out to ~1.5 stops --
     // the classic 3:1 film ratio, and the most "normal" of the four phases.
     fillColor: "#a8d4ff",
-    fillIntensity: 0.72,
+    fillIntensity: 1.1,
     fillX: -25,
     fillY: 10,
     fillZ: 20,
     // Warmer than the key (#fff6e2): sand bounce is warmer than direct
     // midday sun, not cooler.
     kickColor: "#ffe6b8",
-    kickIntensity: 0.35,
+    kickIntensity: 0.8,
     kickX: 16,
     kickY: 4,
     kickZ: 18,
-    // The brightest phase, and the one that was reading overexposed: the sand
-    // and the sun disc were sitting up in AgX's shoulder where the curve has
-    // almost no slope left, so they bleached out AND took the shadow contrast
-    // with them. Pulling the stop down is the right lever for that rather than
-    // touching any light -- it scales the whole image uniformly, so every
-    // key/fill/rim/kick ratio above survives untouched, and landing lower on
-    // the curve actually gives back contrast instead of costing it.
-    exposure: 0.76,
+    // This was as low as 0.76, to stop the sand and the sun bleaching out. It
+    // took the whole picture to gray with them: the key was behind the island,
+    // so the stop was set by the few things it hit. With the key in front the
+    // light is spread over everything and the stop can come back up.
+    exposure: 1.02,
     flareOpacity: 0,
   },
   evening: {
-    skyTop: "#1c2f52",
-    skyHorizon: "#ff9d6b",
-    ambientColor: "#ffcf9a",
+    seaHold: 0.85,
+    skyMid: "#c4587e",
+    seaTone: "#1f57b0",
+    seaLight: "#3f86d0",
+    seaDark: "#173c8c",
+    glintColor: "#ff9a30",
+    glint: 0.6,
+    sunRoad: 1,
+    cloudShade: 0,
+    skyTop: "#141c50",
+    skyHorizon: "#ffa040",
+    ambientColor: "#9c86d6",
     ambientIntensity: 0.06,
-    hemiSky: "#ffb37a",
-    hemiGround: "#3a2a3a",
+    hemiSky: "#8a68c0",
+    hemiGround: "#2a2350",
     hemiIntensity: 0.24,
-    dirColor: "#ff9d5c",
+    dirColor: "#ff8a42",
     dirIntensity: 2.6,
     dirX: -22,
     dirY: 20,
-    dirZ: -10,
-    fogColor: "#eba57e",
-    fogNear: 22,
-    fogFar: 88,
+    dirZ: 6,
+    fogColor: "#7d5c94",
+    fogNear: 30,
+    fogFar: 150,
     campfireColor: "#ff7a30",
     campfireIntensity: 3,
-    sunOpacity: 0.35,
+    sunOpacity: 0.9,
     sunAngle: 144,
     // Pushed back from -22 to bring the sun ON SCREEN at evening. sunAngle
     // puts the disc at world x = -21.5, which at z = -22 projected to NDC
@@ -283,17 +323,17 @@ export const PRESETS: Record<TimeOfDay, EnvironmentBlend> = {
     // Deep dusk sky. Against the #ff9d5c key this is a 5.4x red:blue
     // separation -- the widest of the four phases, which is correct: sunset
     // is when warm key and cool sky are furthest apart.
-    fillColor: "#5c78b4",
+    fillColor: "#6f7ce0",
     // The dimmest fill of the four, giving evening the most dramatic
     // key-to-fill ratio (~1.8 stops).
-    fillIntensity: 0.46,
+    fillIntensity: 1.1,
     fillX: 22,
     fillY: 9,
     fillZ: 20,
     // Cooler than the key (#ff9d5c) -- bounce desaturates, so sand kicking
     // sunset light back up is less saturated than the sunset itself.
     kickColor: "#ffb27a",
-    kickIntensity: 0.5,
+    kickIntensity: 0.3,
     kickX: -14,
     kickY: 3,
     kickZ: 16,
@@ -301,7 +341,7 @@ export const PRESETS: Record<TimeOfDay, EnvironmentBlend> = {
     // a low warm key plus the lens flare's own additive glare stacked on top
     // of an already-hot stop, which is what turned the whole frame into a
     // pink haze. The flare's gain came down alongside this (SunFlare.tsx).
-    exposure: 0.8,
+    exposure: 0.95,
     // The one phase with sun glare. Dawn is deliberately 0: its sun disc
     // actually sits at y = -28, below the horizon (see the sunAngle comment
     // on the night preset), so a flare there would bloom from a corner the
@@ -309,6 +349,15 @@ export const PRESETS: Record<TimeOfDay, EnvironmentBlend> = {
     flareOpacity: 1,
   },
   night: {
+    seaHold: 0,
+    skyMid: "#111f37",
+    seaTone: "#29a4a8",
+    seaLight: "#4eb9bf",
+    seaDark: "#37939b",
+    glintColor: "#cfe0ff",
+    glint: 0.25,
+    sunRoad: 0,
+    cloudShade: 0,
     skyTop: "#03060f",
     // A faint atmospheric brightening near the horizon even at night,
     // instead of a flat black straight up to the zenith.
@@ -418,10 +467,12 @@ export const TRANSITION_SECONDS = 3
 export const TRANSITION_EASE_CSS = "cubic-bezier(0.65, 0, 0.35, 1)"
 
 // The slow, ambient duration: how long one unattended phase-to-phase segment
-// takes. The whole 4-phase cycle is 4x this -- 4:30 at 67.5s. Also doubles as the
-// auto-progression interval -- transitions are back-to-back with no dwell,
-// so the scene is always mid-transition (see helpers/useTimeOfDayCycle.ts).
-export const AUTO_TRANSITION_SECONDS = 67.5
+// takes.
+export const AUTO_TRANSITION_SECONDS = 12
+
+// ...and how long it then stays. With no stay at all, every look in this file
+// was on screen for an instant and what people saw was the mixtures.
+export const AUTO_DWELL_SECONDS = 40
 
 // How long a clicked-to phase is actually held, fully settled, before
 // auto-progression resumes pulling toward the phase after it. Without this,

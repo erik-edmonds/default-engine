@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import {
+  AUTO_DWELL_SECONDS,
   AUTO_TRANSITION_SECONDS,
   CLICK_DWELL_SECONDS,
   TRANSITION_SECONDS,
@@ -33,9 +34,8 @@ export interface TimeOfDayTransition {
    *  `transitionSeconds`. 0 means snap, no animation. */
   seconds: number
   /** How long until the NEXT auto-advance fires, timed from when THIS
-   *  transition was set. Equals `seconds` for a snap or an auto-tick (so
-   *  auto segments stay back-to-back with no dwell), but is LONGER than
-   *  `seconds` for a click: the tween itself still only takes
+   *  transition was set. Longer than `seconds` by a stay, so that each phase
+   *  is seen as it was meant to be. For a click: the tween itself still only takes
    *  TRANSITION_SECONDS, but the arrived-at phase then holds, fully
    *  settled, for CLICK_DWELL_SECONDS before auto-progression resumes --
    *  without that gap this field would just always equal `seconds`, and a
@@ -70,7 +70,7 @@ export function useTimeOfDayCycle(initialPhase: TimeOfDay) {
   // trustworthy enough to start auto-progressing from.
   const resetTo = useCallback((phase: TimeOfDay) => {
     startedRef.current = true
-    setTransition({ from: phase, phase, seconds: 0, holdSeconds: 0 })
+    setTransition({ from: phase, phase, seconds: 0, holdSeconds: AUTO_DWELL_SECONDS })
   }, [])
 
   // Whether the CURRENTLY in-flight transition has actually finished
@@ -128,19 +128,8 @@ export function useTimeOfDayCycle(initialPhase: TimeOfDay) {
     if (prefersReducedMotion()) return
     if (!startedRef.current) return
 
-    // Fire when the CURRENT transition's hold finishes (holdSeconds), not
-    // always AUTO_TRANSITION_SECONDS later -- otherwise the scene sits
-    // frozen for the rest of a full segment after every snap (holdSeconds:
-    // 0, from resetTo) before the next transition starts, instead of
-    // transitioning continuously. Using `seconds` here instead (the click
-    // case's tween duration) would reintroduce a different bug: the resume
-    // timer would fire the instant a click's tween finishes, giving the
-    // clicked-to phase zero time on screen before immediately continuing on
-    // -- see holdSeconds' doc comment. The step this timer schedules is
-    // always full-length (AUTO_TRANSITION_SECONDS) with no extra hold, so
-    // ONE click's fast skip-and-hold is followed by normal back-to-back
-    // auto-progression from there, not a repeating hold every segment. This
-    // effect is intentionally free of any "wait for the scene to be
+    // Fires when the current hold runs out, which is the change itself and
+    // then a stay. Deliberately free of any "wait for the scene to be
     // ready/mounted" gate -- an earlier version gated it on drei's
     // useProgress, which not only oscillates several times during load
     // (each bounce re-triggering and silently resetting an already-ticking
@@ -157,7 +146,7 @@ export function useTimeOfDayCycle(initialPhase: TimeOfDay) {
         from: prev.phase,
         phase: nextPhase(prev.phase),
         seconds: AUTO_TRANSITION_SECONDS,
-        holdSeconds: AUTO_TRANSITION_SECONDS,
+        holdSeconds: AUTO_TRANSITION_SECONDS + AUTO_DWELL_SECONDS,
       }))
     }, Math.max(transition.holdSeconds, 0) * 1000)
 

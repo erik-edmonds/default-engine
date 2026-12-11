@@ -10,22 +10,20 @@ import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js"
 import { sunState } from "@/helpers/sunTracker"
 
 // Warm gain for the flare's ghosts and streaks. This is a *gain*, not a
-// colour -- the effect multiplies by it, so the channel values run well above
-// 1 (the library's own default is Color(20, 20, 20)). Biased toward orange so
+// colour -- the effect multiplies by it, so the channel values run well wherever
+// they like (the library's own default is Color(20, 20, 20)). Biased toward orange so
 // the glare reads as the same low sun that's lighting the island, rather than
 // as a neutral white camera artifact.
 //
 // NOTE this is tuned against evening's `exposure` (environmentPresets.ts).
 // The flare is added into the linear image BEFORE tone mapping, so it scales
-// with the stop like everything else -- when evening's exposure came down
-// from 1.15 to 0.80, the flare dimmed by the same 30% on top of whatever is
-// set here. If you change that exposure again, expect to move this with it.
+// with the stop like everything else. If you change that exposure again,
+// expect to move this with it.
 //
-// Eased back now that the origin sits ON the sun again and glareSize is much
-// wider: a wide glare puts far more total light in frame at the same gain.
-// Profile at evening's exposure, in myUV units (half-width = 0.5):
-// centre blown (the sun's own core), ~0.6 at d=0.15, ~0.2 haze by d=0.5.
-const FLARE_GAIN = new THREE.Color(22, 12, 6)
+// A glare this wide is a veil over everything, and at many times this it
+// was what turned the sea and the avatar's shirt brown: enough to say the sun
+// is low, and no more.
+const FLARE_GAIN = new THREE.Color(0.9, 0.42, 0.16)
 
 /** How much smaller than the screen the glare is drawn, a side. */
 const FLARE_SCALE = 0.25

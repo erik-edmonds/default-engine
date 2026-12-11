@@ -199,7 +199,7 @@ export function Beacon({ route = "/", onActivate }: BeaconProps) {
         speed={5}
         color={IDLE_COLOR}
         emissive={IDLE_COLOR}
-        emissiveIntensity={7}
+        emissiveIntensity={0.8}
       />
     </mesh>
   )

@@ -5,7 +5,7 @@ import * as THREE from "three"
 import { Canvas } from "@react-three/fiber"
 import gsap from "gsap"
 
-import { TIME_OF_DAY_ORDER, TRANSITION_SECONDS, phaseIndex, forwardSteps, type TimeOfDay } from "./environmentPresets"
+import { TIME_OF_DAY_ORDER, TRANSITION_SECONDS, nextPhase, phaseIndex, forwardSteps, type TimeOfDay } from "./environmentPresets"
 import { tweenDuration } from "@/helpers/motion"
 
 // Same glyph shapes Dial.tsx used to draw as SVG, redrawn as canvas-2D paths
@@ -242,15 +242,10 @@ export default function PhaseCube({ from, phase, transitionSeconds, onAdvance, s
     // current rotation.y is what makes the cube only ever move forward
     // toward its target, never snap back first.
     if (snapFirst) mesh.rotation.y = fromRotationRef.current
-    // Same auto/click split as Environment.tsx/OceanWater.ts: linear during
-    // the unattended auto-cycle so the cube reads as constantly, smoothly
-    // turning in sync with the sky rather than easing to a near-stop at
-    // every phase boundary; eased only for the short, standalone click skip.
-    const auto = transitionSeconds !== TRANSITION_SECONDS
     gsap.to(mesh.rotation, {
       y: targetRotationRef.current,
       duration: tweenDuration(transitionSeconds),
-      ease: auto ? "none" : "power2.inOut",
+      ease: "power2.inOut",
       // Without this, an interrupting fast tween finishing while a slow
       // one still has time left hands control back to the slow tween,
       // visibly dragging the cube back toward the phase just skipped. Also
@@ -377,14 +372,10 @@ export default function PhaseCube({ from, phase, transitionSeconds, onAdvance, s
 
   // `phase` is the LIVE TARGET of the in-flight transition, not necessarily
   // what the scene currently looks like -- `settledPhase` (updated by the
-  // timer above once the tween actually finishes) is. `phase` remains
-  // correct as "changing to": once settledPhase catches up to it there's
-  // nothing left in flight, so `current === next` briefly and the label
-  // reads e.g. "Time of day: evening. Change to evening." until the NEXT
-  // transition starts -- expected, not a bug (nothing else meaningfully
-  // describes "arrived, nothing pending yet").
+  // timer above once the tween actually finishes) is. Once it has
+  // arrived, what a click does is start the one after.
   const current = settledPhase
-  const next = phase
+  const next = settledPhase === phase ? nextPhase(phase) : phase
 
   const handleClick = useCallback(() => {
     if (busyRef.current) return

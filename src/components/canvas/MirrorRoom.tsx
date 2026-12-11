@@ -146,12 +146,16 @@ class Mirror {
   private blur: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
 
   private stands: number
+  /** Going in or out draws the room twice, from the one place. */
+  private drawn = false
 
   constructor(floorY: number, stands: number) {
     this.stands = stands
     const faded = { transparent: true, depthWrite: false, toneMapped: false }
     this.sky = new THREE.Mesh(
-      new THREE.SphereGeometry(SKY_RADIUS, 48, 32),
+      // Down to just under the horizon. The floor has the rest, and the two
+      // of them covering the same screen twice is most of what this costs.
+      new THREE.SphereGeometry(SKY_RADIUS, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2 + 0.03),
       new THREE.ShaderMaterial({ ...faded, side: THREE.BackSide, uniforms: { lit: this.lit }, vertexShader: skyVertex, fragmentShader: skyFragment }),
     )
     // Drawn after everything solid and before anything see-through.
@@ -189,8 +193,10 @@ class Mirror {
     this.group.add(this.sky, this.floor)
   }
 
-  setLit(value: number) {
-    this.lit.value = value
+  /** Once a frame. */
+  begin(lit: number) {
+    this.lit.value = lit
+    this.drawn = false
   }
 
   dispose() {
@@ -203,6 +209,8 @@ class Mirror {
 
   /** Put the camera under the floor, looking up, and draw what it sees. */
   private reflect(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    if (this.drawn) return
+    this.drawn = true
     const world = this.floor.matrixWorld
     floorAt.setFromMatrixPosition(world)
     eyeAt.setFromMatrixPosition(camera.matrixWorld)
@@ -296,7 +304,7 @@ export function MirrorRoom({ floor, stands, light }: MirrorRoomProps) {
 
   useFrame(() => {
     const lit = roomLight(live?.current.value ?? 1)
-    mirror.setLit(lit)
+    mirror.begin(lit)
     dim(key.current, light.key, lit)
     dim(fill.current, light.fill, lit)
     dim(rim.current, light.rim, lit)

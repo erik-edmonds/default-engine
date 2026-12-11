@@ -9,6 +9,8 @@ type HologramProps = {
    *  and place both parts relative to it. */
   position: [number, number, number]
   scale: number
+  /** The beacon's own size, where it is not the base's. */
+  beaconScale?: number
   route?: string
   /** What clicking the beacon does. Scene.tsx fires the optics run; /Blob
    *  passes nothing and keeps the route push, which also means no run is ever
@@ -31,7 +33,7 @@ export function Hologram(props: HologramProps) {
           it afterwards. */}
       <BeaconCompanion
         position={[x, y + 1.4, z]}
-        scale={props.scale}
+        scale={props.beaconScale ?? props.scale}
         route={props.route}
         onActivate={props.onActivate}
       />

@@ -27,6 +27,8 @@ import { DeadCampfire } from "@/components/models/DeadCampfire"
 import { Aurora } from "./Aurora"
 import { tweenDuration } from "@/helpers/motion"
 import { sunState } from "@/helpers/sunTracker"
+import { cloudShade } from "@/lib/cloudShade"
+import { water } from "@/components/canvas/OceanWater"
 import { useQuality } from "@/helpers/quality"
 import { TorchRing } from "@/components/canvas/TorchRing"
 
@@ -169,6 +171,7 @@ const skyVertexShader = /* glsl */ `
 
 const skyFragmentShader = /* glsl */ `
   uniform vec3 uTop;
+  uniform vec3 uMid;
   uniform vec3 uHorizon;
   /** 0 = the island's sky, 1 = the paper backdrop. Crossfaded, never switched:
    *  a cut here is exactly the abrupt hand-over the journey used to have. */
@@ -190,8 +193,8 @@ const skyFragmentShader = /* glsl */ `
     // right at the horizon) shows real gradient contrast.
     vec3 dir = normalize(vPos);
     float y = dir.y;
-    float t = smoothstep(-0.2, 0.55, y);
-    vec3 sky = mix(uHorizon, uTop, t);
+    vec3 sky = mix(uHorizon, uMid, smoothstep(-0.1, 0.2, y));
+    sky = mix(sky, uTop, smoothstep(0.1, 0.6, y));
 
     // ---------------------------------------------------------- construction paper
     //
@@ -320,17 +323,6 @@ export function Environment({
     if (target === currentTarget.current && transitionSeconds === currentTransitionSeconds.current) return
     currentTarget.current = target
     currentTransitionSeconds.current = transitionSeconds
-    // The ambient auto-cycle (transitionSeconds === AUTO_TRANSITION_SECONDS)
-    // needs to read as continuous, constant-speed motion -- the sun and moon
-    // "always moving, like in the real world," never stalling. power2.inOut
-    // (slow-fast-slow) is right for a single, standalone ~3s click-triggered
-    // skip, which is over almost as soon as you notice it, but chained
-    // back-to-back across an unattended cycle its slow ends mean velocity
-    // drops toward zero right at *every* phase boundary, which reads as the
-    // whole scene visibly pausing every minute -- the opposite of constant.
-    // Linear keeps speed uniform through and across every boundary; only a
-    // manual click (the short, fast case) still gets the eased feel.
-    const auto = transitionSeconds !== TRANSITION_SECONDS
     gsap.to(blendRef.current, {
       ...PRESETS[target],
       // Overridden below: the raw preset angles are always in [0, 360), but
@@ -344,7 +336,7 @@ export function Environment({
       // "power2.inOut" is exactly "easeInOutCubic" -- slow start, committed
       // middle, soft settle. See TRANSITION_EASE_CSS in environmentPresets.ts
       // for the CSS-side equivalent (still used for the click case).
-      ease: auto ? "none" : "power2.inOut",
+      ease: "power2.inOut",
       // GSAP 3 defaults to overwrite:false. Without this, a fast (~3s)
       // click-triggered tween that finishes while a still-alive ambient
       // auto-progression tween has time left hands control back to that
@@ -405,6 +397,7 @@ export function Environment({
         depthWrite: false,
         uniforms: {
           uTop: { value: new THREE.Color(PRESETS[target].skyTop) },
+          uMid: { value: new THREE.Color(PRESETS[target].skyMid) },
           uHorizon: { value: new THREE.Color(PRESETS[target].skyHorizon) },
           uPaper: { value: 0 },
           uPaperBase: { value: new THREE.Color(PAPER_SKY.base) },
@@ -524,6 +517,7 @@ export function Environment({
     // happening. Scaled rather than given a brightness uniform, because there
     // is no third place these are read from.
     skyMaterial.uniforms.uTop.value.set(b.skyTop).multiplyScalar(skyShare())
+    skyMaterial.uniforms.uMid.value.set(b.skyMid).multiplyScalar(skyShare())
     skyMaterial.uniforms.uHorizon.value.set(b.skyHorizon).multiplyScalar(skyShare())
 
     // THESE THREE ARE DEAD and have been since the paper world arrived. The
@@ -701,6 +695,17 @@ export function Environment({
     // picture the scan is trying to be read against. At evening -- the one
     // phase with a real flare -- it was bleaching the detection boxes.
     sunState.flare = b.flareOpacity * surveyShare
+
+    water.uTone.value.set(b.seaTone)
+    water.uLight.value.set(b.seaLight)
+    water.uDark.value.set(b.seaDark)
+    water.uHold.value = b.seaHold
+    water.uGlintColor.value.set(b.glintColor)
+    water.uGlint.value = b.glint * surveyShare
+    water.uSunRoad.value = b.sunRoad * surveyShare
+    water.uSunAt.value.copy(sunState.position)
+    cloudShade.uCloudTime.value = state.clock.elapsedTime
+    cloudShade.uCloudShade.value = b.cloudShade
 
     if (sunGroupRef.current) sunGroupRef.current.visible = b.sunOpacity * surveyShare > 0.01
     if (moonGroupRef.current) moonGroupRef.current.visible = b.moonOpacity * surveyShare > 0.01
