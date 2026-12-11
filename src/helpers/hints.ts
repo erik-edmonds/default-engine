@@ -14,41 +14,29 @@ import { atom } from "jotai"
 // where the same information has someone saying it and can carry a sentence
 // about the person whose site this is.
 //
-// The two that remain are not discovery and could not move. Both fire while
-// the camera is at or inside a portal, which is exactly where the avatar is
-// not on screen to say anything -- a bubble anchored to him would be held
-// hidden by AvatarAnchor for the entire time the visitor needs to be told how
-// to get back out. They are instructions about the state you are in, pinned to
-// the thing that changes it.
+// The one that remains is not discovery and could not move. It fires while the
+// camera is stood at a portal, which is exactly where the avatar is not on
+// screen to say anything.
 //
-// They replaced a single "the scene is interactive at all" onboarding
+// It replaced a single "the scene is interactive at all" onboarding
 // caption, which said the same thing to everybody at the same moment and sat
 // over the scene to do it.
 
-export type HintId = "portalEnter" | "portalExit"
+export type HintId = "portalEnter"
 
-/** Where a hint pins itself.
+/** A fixed point in the scene, projected every frame.
  *
- *  - `world`  a fixed point in the scene, projected every frame.
- *  - `screen` a fixed viewport offset, for pointing at DOM chrome (the home
- *             button) rather than at anything in the scene.
- *
- *  A `cloud` kind sat here too, resolving to whichever registered cloud was
- *  nearest screen centre, because cloud positions are `Math.random()` at
- *  module load and there was no fixed point to aim at. It went with the clouds
- *  hint, and so did the registry in Sky.tsx that fed it. */
-export type HintTarget =
-  /** A fixed point in the scene, projected every frame.
-   *
-   *  `maxDistance` is how near the camera must be for the hint to show at all.
-   *  Being on screen is not enough for an instruction: from the Home viewpoint
-   *  the far portals still project into frame, so "Double-click to enter" was
-   *  appearing over open scenery, anchored to a portal thirty units away that
-   *  a double-click could never reach. Gating on the world -- can you actually
-   *  act on this from here -- rather than on which hotspot some variable
-   *  believes you are at, makes the hint correct by construction. */
-  | { kind: "world"; position: THREE.Vector3; maxDistance?: number }
-  | { kind: "screen"; left: number; top: number }
+ *  `maxDistance` is how near the camera must be for the hint to show at all.
+ *  Being on screen is not enough for an instruction: from the Home viewpoint
+ *  the far portals still project into frame, so "Double-click to enter" was
+ *  appearing over open scenery, anchored to a portal thirty units away that
+ *  a double-click could never reach. Gating on the world -- can you actually
+ *  act on this from here -- rather than on which hotspot some variable
+ *  believes you are at, makes the hint correct by construction. */
+export interface HintTarget {
+  position: THREE.Vector3
+  maxDistance?: number
+}
 
 export interface ActiveHint {
   id: HintId
@@ -57,27 +45,19 @@ export interface ActiveHint {
 
 // Copy. Two variants only where the gesture itself differs by input device --
 // a portal opens on double-click with a mouse and on a long press by touch
-// (Card.tsx). Rendered uppercase by CSS, so these stay sentence case here.
+// (Card.tsx).
 //
 // A `marker` flag sat beside the copy, saying whether a hint drew a breathing
 // dot on its subject. It went with the beacon hint, which was the only row
 // that ever set it true. THE BEACON ADVERTISES ITSELF IN THE WORLD NOW -- a
 // ring widening on the pier under it, see canvas/BeaconLure.tsx -- because a
 // caption floating over the scene to say "click the glowing thing" was chrome
-// sitting on top of the one view the whole page is built to show. Both hints
-// left are instructions about chrome or about a gesture, which is exactly the
-// kind of thing a caption is for and a glowing ring is not.
+// sitting on top of the one view the whole page is built to show. The hint
+// left is about a gesture, which is exactly the kind of thing a caption is for
+// and a glowing ring is not.
 export const HINTS: Record<HintId, { fine: string; coarse: string }> = {
   portalEnter: { fine: "Double-click to enter", coarse: "Press and hold to enter" },
-  portalExit: { fine: "Click home to exit", coarse: "Tap home to exit" },
 }
-
-/** Where the portalExit caption starts: immediately to the right of the 56px
- *  home logo and vertically centred on it, so it reads as a label *for* the
- *  button rather than as something floating underneath. layout.tsx pins the
- *  logo at top-5 left-5, so it spans 20..76px on both axes -- hence 76 + a
- *  12px gap, and 48 for the centre line. */
-export const HOME_BUTTON_HINT_ANCHOR = { left: 88, top: 48 } as const
 
 /** Floor, so a hint satisfied almost immediately still reads as deliberate
  *  rather than as a flicker. */
@@ -92,10 +72,6 @@ export const HINT_ABANDON_MS = 20000
 /** Settle time after a hotspot flight lands, before the portal hint appears --
  *  arriving and being told what to do in the same frame reads as a pop-up. */
 export const ARRIVAL_SETTLE_MS = 700
-/** Settle time after the camera finishes flying into a portal. Longer than
- *  ARRIVAL_SETTLE_MS because that flight is 1.8s and the interior is still
- *  blending in behind it. */
-export const PORTAL_INSIDE_SETTLE_MS = 1200
 /** Hold duration for touch portal entry (Card.tsx). */
 export const LONG_PRESS_MS = 500
 /** How far a held finger may drift before it counts as a drag, not a press. */

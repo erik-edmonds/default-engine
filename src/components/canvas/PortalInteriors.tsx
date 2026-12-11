@@ -14,6 +14,7 @@ import { GLOBE_LON_OFFSET, PLACE_LIST } from "@/config/places"
 import { usePortalLive } from "@/helpers/portalLive"
 import { useGlobeDrag } from "@/helpers/useGlobeDrag"
 import { MiniGameInterior } from "@/components/canvas/MiniGameInterior"
+import { MirrorRoom } from "@/components/canvas/MirrorRoom"
 import { Glasses } from "@/components/models/Glasses"
 
 // What you see through the glass.
@@ -335,13 +336,15 @@ function GlobeInterior({ open }: { open?: boolean }) {
  *  The shut value is not a guess either: the portal aperture is 1.5 wide
  *  against a screen ~11 wide at that distance, so the globe has to come down
  *  by roughly that ratio to sit inside the frame with margin. */
-/** How tall the VR headset stands in its portal, in world units.
- *
- *  The frame is 0.933 x distance tall at the island's 50-degree lens, so at
- *  z -3.4 that is ~3.2 units; 1.25 fills about 40% of frame height. The one
- *  number to change if the headset should read bigger or smaller -- the
- *  model's own size and pivot are measured, not assumed. */
+/** How tall the VR headset is in its portal, in world units. The model's own
+ *  size and pivot are measured, not assumed, so this is the number to change
+ *  if it should read bigger or smaller. */
 const VR_TARGET_HEIGHT = 1.25
+const VR_AT: [number, number, number] = [0, 0.3, -3.4]
+const VR_FLOOR_Y = -0.46
+/** The shell is white and has no texture, so anything much over this and it
+ *  is a white shape with no form to it. */
+const VR_LIGHT = { key: 0.95, fill: 0.12, rim: 2.2 }
 
 const GLOBE_SCALE_OPEN = 0.26
 const GLOBE_SCALE_SHUT = 0.085
@@ -469,17 +472,10 @@ function PlacePinsAnchor({
   return null
 }
 
-/** A VR headset on a slow turntable, and a word about what it opens.
+/** A VR headset, turning slowly over its reflection.
  *
- *  This replaced the water simulation. The portal is the way into the thing
- *  this site is actually selling -- a lidar scan you can walk around -- and a
- *  headset is the one object that says so without a caption.
- *
- *  THE CLICK IS NOT HERE. It is the DOM pill in PortalDestination, because a
- *  destination is a link and a link should be focusable, right-clickable and
- *  readable by a screen reader. drei <Text> is none of those. What this says
- *  is only what the thing IS; where it goes is said in HTML.
- */
+ *  THE LINK IS NOT HERE. It is in PortalDestination, in HTML, because a link
+ *  should be focusable, right-clickable and readable by a screen reader. */
 function VrInterior() {
   const spin = useRef<THREE.Group>(null)
   const fit = useRef<THREE.Group>(null)
@@ -509,9 +505,6 @@ function VrInterior() {
     if (box.isEmpty()) return
     const size = box.getSize(new THREE.Vector3())
     const centre = box.getCenter(new THREE.Vector3())
-    // At 50 degrees vertical the frame is 0.933 x distance tall, so ~3.2
-    // units at the z below. Filling ~40% of it leaves the lower third to the
-    // DOM caption and the upper edge clear.
     const scale = VR_TARGET_HEIGHT / Math.max(size.y, 1e-6)
     group.scale.setScalar(scale)
     group.position.copy(centre).multiplyScalar(-scale)
@@ -524,27 +517,16 @@ function VrInterior() {
   })
 
   return (
-    <group position={[0, 0.1, -3.4]}>
-      {/* Its own rig, for the reason the globe states below: the portal
-          room's light is a mood, not a key. This model is UNTEXTURED --
-          material colours only (Blanco / Cristal / Negro) -- so the lights
-          are the whole of how it reads. */}
-      <ambientLight intensity={1.15} />
-      <directionalLight position={[2.5, 3, 4]} intensity={2.2} />
-      <directionalLight position={[-3, 1, -2]} intensity={0.9} color="#9fd0ff" />
-
-      <group ref={spin}>
-        <group ref={fit}>
-          <Glasses />
+    <>
+      <MirrorRoom floor={VR_FLOOR_Y} stands={VR_AT[2]} light={VR_LIGHT} />
+      <group position={VR_AT}>
+        <group ref={spin}>
+          <group ref={fit}>
+            <Glasses />
+          </group>
         </group>
       </group>
-
-      {/* NO IN-SCENE LABEL. There was one -- drei <Text> under the headset --
-          and it was wrong twice over: gated on `open`, so it appeared only
-          when the DOM caption behind it already said the same thing, and at
-          this framing the two landed on top of each other. A destination
-          belongs in HTML anyway, where it is focusable and screen-readable. */}
-    </group>
+    </>
   )
 }
 

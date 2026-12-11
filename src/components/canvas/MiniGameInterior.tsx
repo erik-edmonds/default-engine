@@ -5,6 +5,8 @@ import * as THREE from "three"
 import { useFrame, useLoader } from "@react-three/fiber"
 import { GLTFLoader } from "three-stdlib"
 
+import { MirrorRoom } from "@/components/canvas/MirrorRoom"
+
 /** What is behind the Mini-Game portal: the racing game's own track and car,
  *  turning slowly.
  *
@@ -28,11 +30,13 @@ import { GLTFLoader } from "three-stdlib"
 /** The track is modelled at racing scale -- tens of units across -- and the
  *  portal's camera sits about three away.
  *
- *  Both numbers set against a screenshot. At 0.055 and y -0.55 the circuit
- *  sat low and left with its bottom third behind the panel's caption and
- *  running off the frame; 0.044 fits it inside the window and y 0.2 lifts
- *  the whole thing clear of the caption band. */
+ *  Set by eye: it fits the window at any point of its turn, and its near
+ *  edge clears the floor. */
 const TRACK_SCALE = 0.044
+const TRACK_AT: [number, number, number] = [0, 0.22, -3.1]
+const TILT = 0.42
+const FLOOR_Y = -0.46
+const LIGHT = { key: 3, fill: 1.4, rim: 1 }
 const TURN_RATE = 0.085
 
 export function MiniGameInterior() {
@@ -41,7 +45,15 @@ export function MiniGameInterior() {
   const car = useLoader(GLTFLoader, "/models/window_car.glb")
 
   // Cloned, because useLoader hands back one cached scene per URL.
-  const trackModel = useMemo(() => track.scene.clone(), [track])
+  const trackModel = useMemo(() => {
+    const model = track.scene.clone()
+    // The road has no underside, and the underside is what the floor shows.
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (mesh.isMesh) (mesh.material as THREE.Material).side = THREE.DoubleSide
+    })
+    return model
+  }, [track])
   const carModel = useMemo(() => car.scene.clone(), [car])
 
   useFrame((state) => {
@@ -50,18 +62,21 @@ export function MiniGameInterior() {
   })
 
   return (
-    <group position={[0, 0.2, -3.1]} scale={TRACK_SCALE}>
-      {/* Tipped forward so the window looks down ONTO the circuit. Flat on,
-          a track is a dark line; from above it reads as a course. */}
-      <group rotation={[0.62, 0, 0]}>
-        <group ref={group}>
-          <primitive object={trackModel} />
-          {/* Parked on the start line rather than driving: nothing here is
-              simulated, and a car sliding along a path without physics
-              reads worse than one standing still. */}
-          <primitive object={carModel} position={[-10, 0.4, -3]} rotation={[0, Math.PI / 2, 0]} />
+    <>
+      <MirrorRoom floor={FLOOR_Y} stands={TRACK_AT[2] + 0.9} light={LIGHT} />
+      <group position={TRACK_AT} scale={TRACK_SCALE}>
+        {/* Tipped forward so the window looks down ONTO the circuit. Flat on,
+            a track is a dark line; from above it reads as a course. */}
+        <group rotation={[TILT, 0, 0]}>
+          <group ref={group}>
+            <primitive object={trackModel} />
+            {/* Parked on the start line rather than driving: nothing here is
+                simulated, and a car sliding along a path without physics
+                reads worse than one standing still. */}
+            <primitive object={carModel} position={[-10, 0.4, -3]} rotation={[0, Math.PI / 2, 0]} />
+          </group>
         </group>
       </group>
-    </group>
+    </>
   )
 }

@@ -58,12 +58,6 @@ export function HintAnchor() {
       report(false)
       return
     }
-    // Screen-anchored hints need no projection -- SceneHint places them the
-    // moment they activate, so they are on screen as soon as they exist.
-    if (hint.target.kind === "screen") {
-      report(true)
-      return
-    }
     if (!el) {
       report(false)
       return

@@ -10,8 +10,6 @@ import {
   HINT_ABANDON_MS,
   HINT_MAX_VISIBLE_MS,
   HINT_MIN_VISIBLE_MS,
-  HOME_BUTTON_HINT_ANCHOR,
-  PORTAL_INSIDE_SETTLE_MS,
   activeHint,
   hintOnScreen,
   type ActiveHint,
@@ -24,14 +22,13 @@ import { useCoarsePointer } from "@/helpers/useCoarsePointer"
  *  higher-priority one may take the slot from a lower one, but only once the
  *  lower one has served its minimum visible time.
  *
- *  Both of the two left are portal beats. The three discovery nudges that used
- *  to sit below them -- guitar, clouds, pokeball -- are suggestions in the
- *  avatar's queue now; hints.ts's header says why those could move and these
- *  two could not. With them went the whole idle-and-re-arm apparatus that
- *  existed to ration one slot between four competing nudges, two of which
- *  realistically never appeared. A queue the visitor steps through does not
- *  need rationing. */
-const PRIORITY: HintId[] = ["portalExit", "portalEnter"]
+ *  The one left is a portal beat. The three discovery nudges that used to sit
+ *  below it -- guitar, clouds, pokeball -- are suggestions in the avatar's
+ *  queue now; hints.ts's header says why those could move and this could not.
+ *  With them went the whole idle-and-re-arm apparatus that existed to ration
+ *  one slot between four competing nudges, two of which realistically never
+ *  appeared. A queue the visitor steps through does not need rationing. */
+const PRIORITY: HintId[] = ["portalEnter"]
 
 const EVALUATE_INTERVAL_MS = 400
 
@@ -86,7 +83,6 @@ export function useHintDirector({ started, hasInteracted, currentHotspot, portal
   // instruction for something demonstrably already done.
   const done = useRef<Record<HintId, boolean>>({
     portalEnter: false,
-    portalExit: false,
   })
   /** Hints already shown and retired. A hint appears at most once per load. */
   const spent = useRef<Set<HintId>>(new Set())
@@ -95,7 +91,6 @@ export function useHintDirector({ started, hasInteracted, currentHotspot, portal
   const activeId = useRef<HintId | null>(null)
   const idleSince = useRef(0)
   const arrivedAt = useRef<number | null>(null)
-  const enteredAt = useRef<number | null>(null)
   const wasFlying = useRef(false)
 
   // Latest inputs, read by the interval below without making it re-subscribe
@@ -107,13 +102,7 @@ export function useHintDirector({ started, hasInteracted, currentHotspot, portal
   // back to null the moment you leave, and without this the director would
   // decide the portal was unentered all over again.
   useEffect(() => {
-    if (openPortal === null) {
-      if (enteredAt.current !== null) done.current.portalExit = true
-      enteredAt.current = null
-      return
-    }
-    done.current.portalEnter = true
-    if (enteredAt.current === null) enteredAt.current = performance.now()
+    if (openPortal !== null) done.current.portalEnter = true
   }, [openPortal])
 
   // The idle clock. Reset by anything that counts as the user engaging with
@@ -137,11 +126,6 @@ export function useHintDirector({ started, hasInteracted, currentHotspot, portal
       if (spent.current.has(id) || done.current[id]) return null
 
       switch (id) {
-        case "portalExit":
-          if (state.openPortal === null) return null
-          if (enteredAt.current === null || now - enteredAt.current < PORTAL_INSIDE_SETTLE_MS) return null
-          return { id, target: { kind: "screen", ...HOME_BUTTON_HINT_ANCHOR } }
-
         case "portalEnter": {
           if (state.openPortal !== null || state.flying) return null
           if (arrivedAt.current === null || now - arrivedAt.current < ARRIVAL_SETTLE_MS) return null
@@ -153,7 +137,7 @@ export function useHintDirector({ started, hasInteracted, currentHotspot, portal
           // appeared at the Home viewpoint, captioning a portal far out of
           // reach -- on screen, because it projects into frame, but impossible
           // to double-click.
-          return { id, target: { kind: "world", position, maxDistance: PORTAL_HINT_MAX_DISTANCE } }
+          return { id, target: { position, maxDistance: PORTAL_HINT_MAX_DISTANCE } }
         }
 
       }
@@ -174,18 +158,11 @@ export function useHintDirector({ started, hasInteracted, currentHotspot, portal
 
       if (current) {
         const elapsed = now - (shownAt.current ?? now)
-        const satisfied = done.current[current]
 
-        // A hint the user has already acted on is finished, and this is
-        // checked before the visibility hold below on purpose. Acting on a
-        // hint frequently moves its own subject out of frame -- entering a
-        // portal flies the camera past the very marker that said to enter it
-        // -- so an off-screen satisfied hint would otherwise sit on the single
-        // slot until the abandon timer, delaying the hint that should follow
-        // it (in that case, how to get back out). Off screen it goes at once,
-        // since there is no visible flicker to protect against; on screen it
-        // still serves its floor.
-        if (satisfied && (!input.current.onScreen || elapsed >= HINT_MIN_VISIBLE_MS)) {
+        // A hint the user has already acted on is finished, at once. Acting
+        // on it flies the camera through the portal it was captioning, and it
+        // would otherwise hang in front of what is on the other side.
+        if (done.current[current]) {
           retire(current, now)
           return
         }

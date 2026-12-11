@@ -1558,7 +1558,6 @@ export default function IslandExperience() {
                   rotation={portal.rotation}
                   id={portal.id}
                   name={portal.title}
-                  author={portal.credit}
                   bg={portal.bg}
             // The colour the scene fades its own distant geometry to. A portal
             // you have not walked up to then reads as glass in the sky rather

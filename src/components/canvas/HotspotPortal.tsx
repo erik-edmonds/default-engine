@@ -6,7 +6,7 @@ import { useFrame } from "@react-three/fiber"
 
 import Frame from "@/components/canvas/Card"
 import { prefersReducedMotion } from "@/helpers/motion"
-import { PortalLiveContext } from "@/helpers/portalLive"
+import { PortalLiveContext, roomDark, roomLight } from "@/helpers/portalLive"
 import { StillLoading } from "@/helpers/warmup"
 
 // A portfolio portal standing permanently in the island scene at a hotspot's
@@ -76,7 +76,7 @@ function CarvedFrame({ width, height }: { width: number; height: number }) {
   // Black in both states, deliberately. An earlier version had the frame catch
   // a warm light when its portal went live; the frame is meant to read as a
   // carved surround, and lighting it made the surround the subject. What wakes
-  // is the room behind it -- see PortalRoom.
+  // is the room behind it.
   const bar = (args: [number, number, number], position: [number, number, number], key: string) => (
     // Named so a test can find the frame positively rather than by guessing at
     // "black meshes" -- the same lesson as island-terrain in Scene.tsx.
@@ -166,59 +166,27 @@ const ROOM_DARK = "#070707"
  *  Card would have painted when a portal is given no colour of its own. */
 const PORTAL_DEFAULT_BG = "#f0f0f0"
 
-/** The room's two lights at full. There is no environment map inside a portal
- *  -- MeshPortalMaterial renders its children into a scene of their own -- so
- *  these are the *only* light the contents ever get, and the numbers are
- *  absolute rather than a top-up on ambient. */
-const KEY_INTENSITY = 3
-const FILL_INTENSITY = 1.5
-
-/** The room behind the window.
+/** The colour behind the window. Whatever is in the room brings its own light:
+ *  there is none in a portal's scene otherwise, and no environment either. See
+ *  MirrorRoom.
  *
- *  Card.tsx renders its children into the portal's own scene, and that scene
- *  has no lighting whatsoever -- no lights, no environment. So this is not a
- *  glow effect layered over a lit interior; it is the interior's entire light
- *  rig, and taking it to zero genuinely leaves the room dark.
- *
- *  The background has to move with the lights or the illusion collapses: a
- *  `<color attach="background">` is unlit fill and renders at full strength
- *  whether or not anything is switched on, so an unlit portal would otherwise
- *  be a pale grey rectangle. Rendered here, after Card.tsx's own background,
- *  this one attaches second and wins. */
-function PortalRoom({ id, live, bg, sleepBg }: { id: string; live: RefObject<{ value: number }>; bg: string; sleepBg?: string }) {
-  const key = useRef<THREE.DirectionalLight>(null)
-  const fill = useRef<THREE.AmbientLight>(null)
+ *  Rendered after Card.tsx's own background, so this one attaches second and
+ *  wins. */
+function PortalBackground({ live, bg, sleepBg }: { live: RefObject<{ value: number }>; bg: string; sleepBg?: string }) {
   const background = useRef<THREE.Color>(null)
   const lit = useMemo(() => new THREE.Color(bg), [bg])
   const dark = useMemo(() => new THREE.Color(sleepBg ?? ROOM_DARK), [sleepBg])
 
   // Reads the ramp rather than owning it. HotspotPortal drives it, because
   // deciding whether the camera has arrived needs the camera, and this half of
-  // the component lives inside MeshPortalMaterial -- a scene of its own. The
-  // parent mounts first, so at the same frame priority its callback runs first
-  // and this reads a value computed this frame, not last one.
+  // the component lives in a scene of its own. The parent mounts first, so at
+  // the same frame priority its callback runs first and this reads a value
+  // computed this frame, not last one.
   useFrame(() => {
-    const v = live.current.value
-    if (key.current) key.current.intensity = v * KEY_INTENSITY
-    if (fill.current) fill.current.intensity = v * FILL_INTENSITY
-    if (background.current) background.current.copy(dark).lerp(lit, v)
+    if (background.current) background.current.copy(dark).lerp(lit, roomDark(live.current.value))
   })
 
-  return (
-    <>
-      {/* Stays at the top level: attach="background" attaches to its PARENT,
-          and inside the group below that parent would be the group. */}
-      <color ref={background} attach="background" args={[ROOM_DARK]} />
-      {/* Named for the portal it belongs to. A portal's contents live in a
-          scene of their own, so from outside there is otherwise no handle on
-          which room is which -- and "is the right one lit" is the whole
-          question worth asking about this. */}
-      <group name={`portal-room-${id}`}>
-        <ambientLight name="portal-room-fill" ref={fill} intensity={0} />
-        <directionalLight name="portal-room-key" ref={key} position={[2, 3, 4]} intensity={0} />
-      </group>
-    </>
-  )
+  return <color ref={background} attach="background" args={[ROOM_DARK]} />
 }
 
 export interface HotspotPortalProps {
@@ -228,7 +196,6 @@ export interface HotspotPortalProps {
    *  wouter route (`/item/:id`) matches on to blend itself open. */
   id: string
   name: string
-  author: string
   bg?: string
   /** What the room shows while it is asleep -- see ROOM_DARK. The scene's own
    *  fog colour for the current time of day, so an unapproached portal sits in
@@ -255,10 +222,10 @@ export interface HotspotPortalProps {
 const BREATHE_AMOUNT = 0.012
 const BREATHE_SPEED = 1.15
 
-export function HotspotPortal({ position, rotation, id, name, author, bg, sleepBg, interactive = true, open = false, children }: HotspotPortalProps) {
+export function HotspotPortal({ position, rotation, id, name, bg, sleepBg, interactive = true, open = false, children }: HotspotPortalProps) {
   const group = useRef<THREE.Group>(null)
-  // Shared with PortalRoom, which lives in the portal's own scene and cannot
-  // work this out for itself. The REF is handed down, not its contents -- both
+  // Shared with what is in the room, which lives in a scene of its own and
+  // cannot work this out for itself. The REF is handed down, not its contents -- both
   // sides touch `.current` only inside useFrame, never during render.
   const live = useRef({ value: 0 })
   // Whether the room's contents are worth rendering at all.
@@ -352,8 +319,8 @@ export function HotspotPortal({ position, rotation, id, name, author, bg, sleepB
     }
 
     const v = live.current.value
-    awake.current = open || interactive || v > 0.001
-    if (contents.current) contents.current.visible = awake.current
+    awake.current = v > 0.001
+    if (contents.current) contents.current.visible = roomLight(v) > 0
     if (group.current) {
       const breathe = 1 + v * BREATHE_AMOUNT * Math.sin(state.clock.elapsedTime * BREATHE_SPEED + phase)
       group.current.scale.setScalar(breathe)
@@ -375,10 +342,10 @@ export function HotspotPortal({ position, rotation, id, name, author, bg, sleepB
       rotation={rotation}
     >
       <CarvedFrame width={PORTAL_WIDTH} height={PORTAL_HEIGHT} />
-      <Frame id={id} name={name} author={author} bg={bg} interactive={interactive} resting={resting}>
+      <Frame id={id} name={name} bg={bg} interactive={interactive} resting={resting}>
         {/* Inside <MeshPortalMaterial>, so these belong to the portal's own
             scene rather than to the island. */}
-        <PortalRoom id={id} live={live} bg={bg ?? PORTAL_DEFAULT_BG} sleepBg={sleepBg} />
+        <PortalBackground live={live} bg={bg ?? PORTAL_DEFAULT_BG} sleepBg={sleepBg} />
         {/* The interior is handed in as `children` from app/page.tsx, so there
             is no prop path from this portal to its own contents. The ramp
             goes through context instead -- an interior has to know whether it

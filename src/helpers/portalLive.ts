@@ -29,6 +29,17 @@ export const portalFillsFrame = atom(false)
  *  it inside useFrame. */
 export const PortalLiveContext = createContext<RefObject<{ value: number }> | null>(null)
 
+const smooth = (from: number, to: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - from) / (to - from)))
+  return t * t * (3 - 2 * t)
+}
+
+/** The ramp, in two halves. An unlit window is the colour of the sky behind
+ *  it, so the room goes black first and the lights come up after: the other
+ *  way round, whatever is in there stands against the sky as a black shape. */
+export const roomDark = (live: number) => smooth(0, 0.4, live)
+export const roomLight = (live: number) => smooth(0.35, 1, live)
+
 /** The live ramp of the portal this component is inside, or null when it is
  *  not inside one. Callers must cope with null: /portfolio renders the same
  *  interiors outside any portal. */

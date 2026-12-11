@@ -44,34 +44,24 @@ export function SceneHint() {
 
     const node = nodeRef.current
     if (!node) return
-    if (hint.target.kind === "screen") {
-      // Fixed chrome (the home button) -- nothing to project, so place it here
-      // and now.
-      node.style.transform = `translate3d(${hint.target.left}px, ${hint.target.top}px, 0)`
-      node.dataset.hintSide = "right"
-      node.style.visibility = "visible"
-    } else {
-      // Stay hidden until HintAnchor has actually projected the target;
-      // otherwise the marker flashes at the viewport's top-left corner for the
-      // frame between activation and the first useFrame. That's one frame of a
-      // 450ms fade, so the caption is still essentially at zero when it shows.
-      node.style.visibility = "hidden"
-    }
+    // Stay hidden until HintAnchor has actually projected the target;
+    // otherwise the marker flashes at the viewport's top-left corner for the
+    // frame between activation and the first useFrame. That's one frame of a
+    // 450ms fade, so the caption is still essentially at zero when it shows.
+    node.style.visibility = "hidden"
   }, [hint])
 
   const config = rendered ? HINTS[rendered.id] : null
   // Read off `rendered`, not `hint`, so the copy survives the fade-out.
   const copy = config ? config[coarse ? "coarse" : "fine"] : ""
-  const anchorKind = rendered?.target.kind === "screen" ? "screen" : "world"
 
   return (
     <div
       ref={nodeRef}
       aria-hidden="true"
       data-hint-side="right"
-      data-hint-anchor={anchorKind}
-      // z-30 sits above the scene chrome (all z-10) and below the home button
-      // it sometimes points at (z-50). Never interactive: a hint that can
+      data-hint-anchor="world"
+      // z-30 sits above the scene chrome (all z-10). Never interactive: a hint that can
       // swallow a click is worse than no hint, since the thing it's pointing
       // at is exactly what the user is about to click.
       className="pointer-events-none fixed left-0 top-0 z-30"
@@ -96,19 +86,7 @@ export function SceneHint() {
           transition: `opacity ${FADE_MS}ms ease`,
         }}
       >
-        {/* Same caption system as HotspotJoystick's direction readout:
-            Nunito 600, uppercase, 0.08em tracking, 2px corners, black
-            glass. */}
-        <span
-          className="hint-label font-nunito font-semibold text-xs sm:text-sm uppercase tracking-[0.08em] text-white rounded-[2px] px-4 py-2"
-          style={{
-            whiteSpace: "nowrap",
-            background: "rgba(0,0,0,0.55)",
-            backdropFilter: "blur(6px)",
-          }}
-        >
-          {copy}
-        </span>
+        <span className="hint-label scene-type">{copy}</span>
       </div>
     </div>
   )

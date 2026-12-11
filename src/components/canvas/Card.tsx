@@ -1,10 +1,8 @@
 import * as THREE from 'three'
 import {  useCallback, useEffect, useRef, useState } from 'react'
 import { useFrame, extend, type ThreeEvent, type ThreeElements } from '@react-three/fiber'
-import { Text } from '@react-three/drei'
 import { useRoute, useLocation } from 'wouter'
 import { easing, geometry } from 'maath'
-import { suspend } from 'suspend-react'
 import { LONG_PRESS_MS, LONG_PRESS_SLOP_PX } from '@/helpers/hints'
 import { PortalMaterial, type PortalHandle } from '@/components/canvas/PortalMaterial'
 import { useCoarsePointer } from '@/helpers/useCoarsePointer'
@@ -17,7 +15,6 @@ const PORTAL_MAGNETIC_STRENGTH = 1.35
 const PORTAL_MAGNETIC_RADIUS = MAGNETIC_RADIUS * 1.25
 
 extend({ RoundedPlaneGeometry: geometry.RoundedPlaneGeometry })
-const regular = import('@pmndrs/assets/fonts/inter_regular.woff')
 const GOLDEN_RATIO = 1.61803398875
 const WIDTH = 1
 
@@ -33,7 +30,6 @@ export type FrameProps = {
   /** Matches the `/item/:id` route this portal blends open on. */
   id: string
   name: string
-  author: string
   bg?: string
   width?: number
   height?: number
@@ -52,7 +48,7 @@ export type FrameProps = {
   // numeric `id`, and intersecting it with our string one collapses to `never`.
 } & Omit<ThreeElements['group'], 'children' | 'id'>
 
-export default function Frame({ id, name: _name, author, bg = '#f0f0f0', width = WIDTH * 1.5, height = GOLDEN_RATIO * 1.5, interactive = true, onEnter, resting, children, ...props }: FrameProps) {
+export default function Frame({ id, name: _name, bg = '#f0f0f0', width = WIDTH * 1.5, height = GOLDEN_RATIO * 1.5, interactive = true, onEnter, resting, children, ...props }: FrameProps) {
   const portal = useRef<PortalHandle>(null)
   const pane = useRef<THREE.Mesh>(null)
   const [, setLocation] = useLocation()
@@ -136,27 +132,6 @@ export default function Frame({ id, name: _name, author, bg = '#f0f0f0', width =
 
   return (
     <group ref={groupRef} {...props}>
-      {/* THE PORTAL'S NAME IS NOT PAINTED IN THE SCENE ANY MORE.
-
-          It was a troika <Text> at fontSize 0.3, anchored left at x -0.375
-          on a frame 1.5 wide -- so it only ever fitted while the names were
-          short. "About" did; "Where I Am" and "Mini-Game!" do not, and the
-          overflow hung in the air beside the portal reading as stray words
-          floating over the island.
-
-          Scaling the type to fit was the obvious repair and the wrong one:
-          the destinations are already named in four places that stay
-          readable at any distance -- the ring markers, both rails and the
-          minimap, all now derived from config/portals.ts -- so a fifth copy
-          baked into the scene bought nothing and was the only one that could
-          overflow. `name` is still taken as a prop because the panel and the
-          rails read the same field; it simply is not drawn here. */}
-      <Text font={(suspend(regular) as { default: string }).default} fontSize={0.1} anchorX="right" position={[0.4, -0.659, 0.01]} material-toneMapped={false}>
-        /{id}
-      </Text>
-      <Text font={(suspend(regular) as { default: string }).default} fontSize={0.04} anchorX="right" position={[0.0, -0.677, 0.01]} material-toneMapped={false}>
-        {author}
-      </Text>
       <mesh
         ref={pane}
         name={id}
