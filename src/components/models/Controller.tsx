@@ -1,7 +1,7 @@
-import React, { useRef } from 'react'
-import { useGLTF } from '@react-three/drei'
+import type { ThreeElements } from '@react-three/fiber'
+import { useGLTF } from '@/helpers/useGLTF'
 
-export function Controller(props) {
+export function Controller(props: ThreeElements['group']) {
   const { nodes, materials } = useGLTF('/models/controller.glb')
   return (
     <group {...props} dispose={null}>

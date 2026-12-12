@@ -35,6 +35,29 @@ export const visionNameNode: { current: HTMLElement | null } = { current: null }
 export const visionHandleNode: { current: HTMLElement | null } = { current: null }
 /** Where the finger has put it, or null before it has put it anywhere. */
 export const visionHandle: { current: { x: number; y: number } | null } = { current: null }
+/** When a finger last took hold of the handle, or the circle was last pinched
+ *  or stepped. The wander gives way to any of them. */
+export const visionTouch = { at: -1 }
+export function touchVisionHandle() {
+  visionTouch.at = performance.now()
+}
+
+/** Things in the world the circle goes behind: a flat face `width` by
+ *  `height` round the object's origin, in its own x and y.
+ *
+ *  The portals. Nothing through one is the island, so the machine view has
+ *  nothing to show there, and a circle drawn over one hid the one thing in the
+ *  picture that is not part of the scene. */
+export interface VisionCover {
+  object: THREE.Object3D
+  width: number
+  height: number
+}
+export const visionCovers = new Set<VisionCover>()
+export function coverVision(cover: VisionCover) {
+  visionCovers.add(cover)
+  return () => void visionCovers.delete(cover)
+}
 
 /** How big the circle is, as a share of its largest. `want` is where pinching
  *  has put it and `now` is where the frame driver has got to on the way. */
@@ -123,6 +146,7 @@ export function setVisionOn(value: boolean) {
 
 /** A pinch, as the factor it changed by since the last one. */
 export function pinchVision(factor: number) {
+  touchVisionHandle()
   if (!on) {
     opened *= factor
     if (opened >= VISION_SIZE.back) {
@@ -153,6 +177,7 @@ export function settleVision() {
 
 /** One press of [ or ]. */
 export function stepVision(direction: -1 | 1) {
+  touchVisionHandle()
   if (!on) {
     if (direction > 0) setVisionOn(true)
     return

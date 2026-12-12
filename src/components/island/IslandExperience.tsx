@@ -28,6 +28,7 @@ import { useTimeOfDayCycle } from "@/helpers/useTimeOfDayCycle";
 import { timeOfDay } from "@/helpers/timeOfDay";
 import { PRESETS } from "@/components/canvas/environmentPresets";
 import { PORTALS, portalById } from "@/config/portals";
+import { PROJECT_CATEGORIES } from "@/config/projects";
 import { PortalInterior } from "@/components/canvas/PortalInteriors";
 import { PortalDestination } from "@/components/layout/PortalDestination";
 import { openPortalId } from "@/helpers/StateProvider";
@@ -181,10 +182,19 @@ const HOTSPOT_VIEWPOINT_BY_ID = {
 
 /** The routes a portal can send you to, so they are warm before you arrive.
  *
- *  Only `route` destinations: `prose`/`links`/`none` go nowhere at all. */
-const PORTAL_PREFETCH = PORTALS.flatMap((p) =>
-  p.destination.kind === "route" ? [p.destination.href] : [],
-)
+ *  `route` destinations, and every category's page; `places` links out of the
+ *  site and `none` goes nowhere at all. */
+const PORTAL_PREFETCH = [
+  ...new Set(
+    PORTALS.flatMap((p) =>
+      p.destination.kind === "route"
+        ? [p.destination.href]
+        : p.destination.kind === "categories"
+          ? PROJECT_CATEGORIES.map((category) => category.href)
+          : [],
+    ),
+  ),
+]
 
 const HOTSPOT_PORTALS = PORTALS.map((portal) => ({
   ...portal,

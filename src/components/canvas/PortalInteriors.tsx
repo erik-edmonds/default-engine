@@ -1,8 +1,9 @@
 "use client"
 
-import { Suspense, lazy, useLayoutEffect, useMemo, useRef } from "react"
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import * as THREE from "three"
-import { useFrame } from "@react-three/fiber"
+import { useFrame, useThree, type ThreeElements } from "@react-three/fiber"
+import { useRouter } from "next/navigation"
 import { easing } from "maath"
 import { SkeletonUtils } from "three-stdlib"
 import { useGLTF } from "@/helpers/useGLTF"
@@ -16,6 +17,13 @@ import { useGlobeDrag } from "@/helpers/useGlobeDrag"
 import { MiniGameInterior } from "@/components/canvas/MiniGameInterior"
 import { MirrorRoom } from "@/components/canvas/MirrorRoom"
 import { Glasses } from "@/components/models/Glasses"
+import { Chart } from "@/components/models/Chart"
+import { Controller } from "@/components/models/Controller"
+import { Headset } from "@/components/models/Headset"
+import { PROJECT_CATEGORIES, type ProjectCategoryModel } from "@/config/projects"
+import { categoryIndex, categoryTurn, showCategory } from "@/helpers/categories"
+import { setCursorHover } from "@/helpers/cursor"
+import { prefersReducedMotion } from "@/helpers/motion"
 
 // What you see through the glass.
 //
@@ -530,6 +538,175 @@ function VrInterior() {
   )
 }
 
+/** The Projects portal: one model for each kind of work, round a turntable.
+ *
+ *  The one in front is the way on; the ones either side turn to the front when
+ *  clicked, and so do the arrows under the portal. Which kind is in front is
+ *  helpers/categories.ts, so the arrows, the keys and a click all move the
+ *  same thing.
+ *
+ *  CLICKED BY RAY, NOT BY r3f's EVENTS. These live in the portal's own scene,
+ *  and the island's cursor treats everything as inert while a portal is open,
+ *  so a pointer listener on the canvas casts its own ray -- the room is drawn
+ *  through the island's own camera once you are inside, so that ray is the
+ *  right one. */
+const CATEGORY_MODELS: Record<ProjectCategoryModel, (props: ThreeElements["group"]) => React.ReactNode> = {
+  headset: Headset,
+  chart: Chart,
+  controller: Controller,
+}
+/** The middle of the turntable, how far out the models stand on it, and how
+ *  big each one is at its widest. The front one stands where the headset did. */
+const CATEGORY_RADIUS = 2.4
+const CATEGORY_CENTRE: [number, number, number] = [0, 0.25, -3.4 - CATEGORY_RADIUS]
+const CATEGORY_SIZE = 1.3
+/** The ones round the side are smaller, so the front one reads first and the
+ *  three do not crowd each other. */
+const CATEGORY_SIDE_SCALE = 0.6
+const CATEGORY_LAMBDA = 6
+const CATEGORY_FLOOR_Y = -0.46
+const CATEGORY_LIGHT = { key: 1.6, fill: 0.5, rim: 2 }
+const CATEGORY_STEP = (Math.PI * 2) / PROJECT_CATEGORIES.length
+
+const categoryRay = new THREE.Raycaster()
+const categoryPointer = new THREE.Vector2()
+const categoryHover = {}
+/** Which model a pointer at client (x, y) is over, or -1. */
+function categoryUnder(x: number, y: number, rect: DOMRect, camera: THREE.Camera, slots: (THREE.Object3D | null)[]) {
+  categoryPointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1)
+  categoryRay.setFromCamera(categoryPointer, camera)
+  let best = -1
+  let nearest = Infinity
+  slots.forEach((slot, i) => {
+    if (!slot) return
+    const hit = categoryRay.intersectObject(slot.getObjectByName("category-hit") ?? slot, false)[0]
+    if (hit && hit.distance < nearest) {
+      nearest = hit.distance
+      best = i
+    }
+  })
+  return best
+}
+/** The island's cursor, told from in here. "chrome", or an open portal would
+ *  quietly drop it. */
+function hoverCategory(on: boolean) {
+  setCursorHover(categoryHover, on ? "interactive" : null, "chrome")
+}
+
+/** One model, measured and sized so that any glTF fits whatever its own
+ *  scale and pivot. The same reasoning as VrInterior's auto-fit. */
+function CategoryModel({ model }: { model: ProjectCategoryModel }) {
+  const fit = useRef<THREE.Group>(null)
+  const Model = CATEGORY_MODELS[model]
+  useLayoutEffect(() => {
+    const group = fit.current
+    if (!group) return
+    group.position.set(0, 0, 0)
+    group.scale.setScalar(1)
+    const box = new THREE.Box3().setFromObject(group)
+    if (box.isEmpty()) return
+    const size = box.getSize(new THREE.Vector3())
+    const centre = box.getCenter(new THREE.Vector3())
+    const scale = CATEGORY_SIZE / Math.max(size.x, size.y, size.z, 1e-6)
+    group.scale.setScalar(scale)
+    group.position.copy(centre).multiplyScalar(-scale)
+  }, [])
+  return (
+    <group ref={fit}>
+      <Model />
+    </group>
+  )
+}
+
+function CategoriesInterior({ open }: { open?: boolean }) {
+  const ring = useRef<THREE.Group>(null)
+  const slots = useRef<(THREE.Group | null)[]>([])
+  const spins = useRef<(THREE.Group | null)[]>([])
+  const shown = useRef(0)
+  const camera = useThree((s) => s.camera)
+  const canvas = useThree((s) => s.gl.domElement)
+  const router = useRouter()
+
+  // Pointing and clicking, only while you are inside.
+  useEffect(() => {
+    if (!open) return
+    const move = (event: PointerEvent) => {
+      hoverCategory(categoryUnder(event.clientX, event.clientY, canvas.getBoundingClientRect(), camera, slots.current) >= 0)
+    }
+    const click = (event: MouseEvent) => {
+      const index = categoryUnder(event.clientX, event.clientY, canvas.getBoundingClientRect(), camera, slots.current)
+      if (index < 0) return
+      if (index === categoryIndex()) router.push(PROJECT_CATEGORIES[index].href)
+      else showCategory(index)
+    }
+    canvas.addEventListener("pointermove", move)
+    canvas.addEventListener("click", click)
+    return () => {
+      canvas.removeEventListener("pointermove", move)
+      canvas.removeEventListener("click", click)
+      hoverCategory(false)
+    }
+  }, [open, canvas, camera, router])
+
+  useFrame((_, delta) => {
+    const still = prefersReducedMotion()
+    const want = categoryTurn()
+    shown.current = still ? want : THREE.MathUtils.damp(shown.current, want, CATEGORY_LAMBDA, delta)
+    if (Math.abs(shown.current - want) < 0.0005) shown.current = want
+    // Model i stands at (i - turn) steps round from the front, so the next one
+    // waits on the right and the turntable brings it in from there.
+    const turned = -shown.current * CATEGORY_STEP
+    if (ring.current) ring.current.rotation.y = turned
+    for (let i = 0; i < PROJECT_CATEGORIES.length; i++) {
+      const slot = slots.current[i]
+      const spin = spins.current[i]
+      if (!slot || !spin) continue
+      // How far round from the front this one is: 0 in front, 1 at a side.
+      const angle = (i - shown.current) * CATEGORY_STEP
+      const off = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) / CATEGORY_STEP
+      slot.scale.setScalar(1 - (1 - CATEGORY_SIDE_SCALE) * Math.min(1, off))
+      // Square to the camera wherever the turntable has carried it...
+      slot.rotation.y = -turned
+      // ...and the one in front turning slowly on the spot.
+      spin.rotation.y = still ? 0.4 : spin.rotation.y + delta * (off < 0.5 ? 0.35 : 0.08)
+    }
+  })
+
+  return (
+    <>
+      <MirrorRoom floor={CATEGORY_FLOOR_Y} stands={CATEGORY_CENTRE[2] + CATEGORY_RADIUS} light={CATEGORY_LIGHT} />
+      <group position={CATEGORY_CENTRE}>
+        <group ref={ring}>
+          {PROJECT_CATEGORIES.map((category, i) => (
+            <group
+              key={category.id}
+              ref={(node) => {
+                slots.current[i] = node
+              }}
+              position={[Math.sin(i * CATEGORY_STEP) * CATEGORY_RADIUS, 0, Math.cos(i * CATEGORY_STEP) * CATEGORY_RADIUS]}
+            >
+              <group
+                ref={(node) => {
+                  spins.current[i] = node
+                }}
+              >
+                <CategoryModel model={category.model} />
+              </group>
+              {/* What a click finds: the space the model stands in rather than
+                  its own triangles, which for a few thin bars seen from the
+                  side are a target nobody could hit. Never drawn; a ray does
+                  not ask whether a thing is visible. */}
+              <mesh name="category-hit" visible={false}>
+                <sphereGeometry args={[CATEGORY_SIZE * 0.55, 12, 8]} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      </group>
+    </>
+  )
+}
+
 export function PortalInterior({ kind, accent, count, open }: { kind: PortalInteriorKind; accent?: string; count?: number; open?: boolean }) {
   if (kind === "globe") return <GlobeInterior open={open} />
   if (kind === "minigame") return <MiniGameInterior />
@@ -542,5 +719,8 @@ export function PortalInterior({ kind, accent, count, open }: { kind: PortalInte
     )
   }
   if (kind === "vr") return <VrInterior />
+  if (kind === "categories") return <CategoriesInterior open={open} />
+  // Nothing through the window yet but the room itself.
+  if (kind === "empty") return <MirrorRoom floor={VR_FLOOR_Y} stands={VR_AT[2]} light={VR_LIGHT} />
   return <AvatarInterior />
 }

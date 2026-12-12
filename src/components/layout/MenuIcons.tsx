@@ -1,8 +1,8 @@
 /** The menu's line icons, all on one 24-unit grid at one weight.
  *
  *  The outlines are Lucide's (lucide.dev, ISC licence), copied in rather than
- *  installed: six paths are not worth a dependency. */
-export type MenuIconId = "settings" | "achievements" | "help" | "about" | "close" | "check"
+ *  installed: eight paths are not worth a dependency. */
+export type MenuIconId = "settings" | "achievements" | "help" | "about" | "close" | "check" | "previous" | "next"
 
 const PATHS: Record<MenuIconId, React.ReactNode> = {
   settings: (
@@ -32,6 +32,8 @@ const PATHS: Record<MenuIconId, React.ReactNode> = {
   ),
   close: <path d="M18 6 6 18M6 6l12 12" />,
   check: <path d="M20 6 9 17l-5-5" />,
+  previous: <path d="m15 18-6-6 6-6" />,
+  next: <path d="m9 18 6-6-6-6" />,
 }
 
 export function MenuIcon({ id, size = 19 }: { id: MenuIconId; size?: number }) {

@@ -29,9 +29,18 @@ export const VISION_FLOOD_SECONDS = 0.95
 /** ...and for anybody who would rather things did not move. */
 export const VISION_FADE_SECONDS = 0.15
 
-/** Left alone this long on arrival, the lens goes for a look by itself. */
-export const VISION_IDLE_SECONDS = 4
-export const VISION_DRIFT_SECONDS = 4.5
+/** Left alone this long, the lens goes for a look round by itself, and it
+ *  does so every time, not only on arrival. */
+export const VISION_IDLE_SECONDS = 5
+/** The look round: seconds for one hop, from a short one to one right across
+ *  the screen; seconds stopped between hops; and how high a hop arcs, as a
+ *  share of the screen's height. */
+export const VISION_WANDER = { hop: [2.5, 4], pause: [0.6, 1.8], arc: 0.06 } as const
+/** Where it may go, as shares of the screen across and down. */
+export const VISION_WANDER_AREA = { left: 0.1, right: 0.9, top: 0.15, bottom: 0.8 }
+/** Where it first shows when there is no pointer to show at and Erik is not in
+ *  sight, as shares across and down. */
+export const VISION_START = { x: 0.62, y: 0.45 }
 
 /** The beacon's blue. */
 export const VISION_RIM_COLOR = "#1fb2f5"

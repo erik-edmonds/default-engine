@@ -462,6 +462,36 @@ a.portal-word:focus-visible {
   outline: none;
 }
 
+/* The Projects portal's band: < NAME >. Flat and square like the Atlas -- no
+   pill, no fill -- so the arrows are the same ink as the word between them. */
+.portal-categories {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  pointer-events: auto;
+}
+.portal-category-name {
+  min-width: 13ch;
+  text-align: center;
+  text-transform: uppercase;
+  animation: portal-word-in 260ms ease both;
+}
+.portal-category-step {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: #eef2f3;
+  opacity: 0.7;
+  transition: color 160ms ease, opacity 160ms ease;
+}
+.portal-category-step:hover,
+.portal-category-step:focus-visible {
+  color: #ff8a3d;
+  opacity: 1;
+  outline: none;
+}
+
 /* ------------------------------------------------------------------ *
  * Custom cursor (SceneCursor.tsx + CursorDriver.tsx)
  *
@@ -573,7 +603,7 @@ html.custom-cursor * {
 .vision-name h1,
 .vision-name-title {
   font-family: var(--font-bricolage), var(--font-nunito), sans-serif;
-  font-size: clamp(3rem, 1.6rem + 5.7vw, 7.375rem);
+  font-size: clamp(3rem, 1.4rem + 5vw, 6.25rem);
   font-weight: 800;
   line-height: 0.86;
   letter-spacing: -0.035em;
@@ -583,7 +613,7 @@ html.custom-cursor * {
 }
 .vision-name p {
   margin-top: 0.7em;
-  font-size: clamp(1.15rem, 0.9rem + 0.7vw, 1.66rem);
+  font-size: clamp(1.15rem, 0.85rem + 0.6vw, 1.45rem);
   font-weight: 700;
   line-height: 1.1;
   color: #ffe3c6;

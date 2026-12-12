@@ -5,14 +5,16 @@ import * as THREE from "three"
 import { useFrame, useThree, type RootState } from "@react-three/fiber"
 
 import {
-  VISION_DRIFT_SECONDS,
   VISION_FADE_SECONDS,
   VISION_FLOOD_SECONDS,
   VISION_IDLE_SECONDS,
   VISION_SMALLEST_PX,
+  VISION_START,
+  VISION_WANDER,
+  VISION_WANDER_AREA,
   visionRadius,
 } from "@/config/vision"
-import { cursorScreen, isPointerOverChrome, pointerState } from "@/helpers/cursor"
+import { cursorScreen, isPointerOverChrome, pointerState, recheckPointerOverChrome } from "@/helpers/cursor"
 import { prefersReducedMotion } from "@/helpers/motion"
 import {
   vision,
@@ -23,6 +25,7 @@ import {
   visionNameNode,
   visionOn,
   visionSize,
+  visionTouch,
 } from "@/helpers/vision"
 import { VisionPass } from "@/lib/vision/pass"
 
@@ -47,10 +50,13 @@ const CATCH_UP_SECONDS = 0.5
 /** From his feet to about his chest. */
 const ERIK_HEIGHT = 1
 const NAME_REFRESH_SECONDS = 0.5
+/** The corner the buttons are in, top right, which a hop keeps out of. */
+const BUTTONS = { width: 280, height: 110 }
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const toward = (from: number, to: number, step: number) =>
   from < to ? Math.min(to, from + step) : Math.max(to, from - step)
+const between = ([low, high]: readonly [number, number]) => low + Math.random() * (high - low)
 
 const spot = new THREE.Vector3()
 
@@ -60,10 +66,18 @@ class Driver {
   private flood = 0
   /** Seconds it has been welcome here with nobody doing anything. */
   private idle = 0
-  private lastMove = -1
-  /** The look around on arrival: not yet, going, or over with. */
-  private drift: "waiting" | "going" | "done" = "waiting"
-  private drifted = 0
+  private lastX = -1
+  private lastY = -1
+  private lastTouch = -1
+  private wasAllowed = false
+  /** Put somewhere to start, for want of a pointer to be at. */
+  private placed = false
+  /** Looking round by itself, and where it has got to on the current hop. */
+  private wandering = false
+  private hops = 0
+  private hopped = 0
+  private hopLength = 0
+  private pause = 0
   private from = { x: 0, y: 0 }
   private to = { x: 0, y: 0 }
   /** 1 when the circle is wherever the cursor is. */
@@ -80,15 +94,14 @@ class Driver {
     const flooded = visionFlooded()
     const still = prefersReducedMotion()
 
-    this.look(scene, camera, size, dt, allowed && on, coarse, still)
-    const going = this.drift === "going"
+    if (allowed && !this.wasAllowed) this.arrive(scene, camera, size, coarse)
+    this.wasAllowed = allowed
+    this.wander(scene, camera, size, dt, allowed && on, coarse, still)
 
     // ---- where
     const held = visionHandle.current
-    if (going) {
-      const t = ease(Math.min(1, this.drifted / VISION_DRIFT_SECONDS))
-      vision.x = this.from.x + (this.to.x - this.from.x) * t
-      vision.y = this.from.y + (this.to.y - this.from.y) * t - Math.sin(Math.PI * t) * size.height * 0.1
+    if (this.wandering) {
+      // Placed by the wander.
     } else if (coarse) {
       if (held) {
         vision.x = held.x
@@ -101,7 +114,8 @@ class Driver {
     }
 
     // ---- how big
-    const here = going || (coarse ? held !== null : cursorScreen.started && pointerState.inWindow && !isPointerOverChrome())
+    const pointer = cursorScreen.started ? pointerState.inWindow && !isPointerOverChrome() : this.placed
+    const here = this.wandering || (coarse ? held !== null : pointer)
     this.grow = THREE.MathUtils.damp(this.grow, allowed && on && here ? 1 : 0, GROW_LAMBDA, dt)
     if (this.grow < 0.004) this.grow = 0
     visionSize.now = THREE.MathUtils.damp(visionSize.now, visionSize.want, SIZE_LAMBDA, dt)
@@ -120,8 +134,40 @@ class Driver {
     this.dress(dt, coarse)
   }
 
-  /** Nobody has touched anything, so go and look at Erik. Once. */
-  private look(
+  /** It has just become welcome: show it straight away, not on the next move
+   *  of the mouse. */
+  private arrive(scene: THREE.Scene, camera: THREE.Camera, size: { width: number; height: number }, coarse: boolean) {
+    // The Enter button went away under a still pointer, and nothing has said so.
+    if (!coarse && pointerState.seen) recheckPointerOverChrome(pointerState.x, pointerState.y)
+    if (coarse ? visionHandle.current !== null : cursorScreen.started) return
+    // No pointer to be at: start on Erik, or failing him a little right of middle.
+    if (!this.findErik(scene, camera, size, this.to)) {
+      this.to.x = size.width * VISION_START.x
+      this.to.y = size.height * VISION_START.y
+    }
+    vision.x = this.to.x
+    vision.y = this.to.y
+    if (coarse) visionHandle.current = { x: vision.x, y: vision.y }
+    else this.placed = true
+  }
+
+  /** Erik's chest on the screen, if he is well inside it. */
+  private findErik(scene: THREE.Scene, camera: THREE.Camera, size: { width: number; height: number }, out: { x: number; y: number }) {
+    this.erik ??= scene.getObjectByName("avatar-root") ?? null
+    if (!this.erik) return false
+    this.erik.getWorldPosition(spot)
+    spot.y += ERIK_HEIGHT
+    spot.project(camera)
+    if (spot.z > 1 || Math.abs(spot.x) > 0.8 || Math.abs(spot.y) > 0.8) return false
+    out.x = (spot.x * 0.5 + 0.5) * size.width
+    out.y = (0.5 - spot.y * 0.5) * size.height
+    return true
+  }
+
+  /** Nobody has touched anything for a while, so go and look round: Erik
+   *  first if he is in sight, then anywhere, a stop at a time, until somebody
+   *  moves. */
+  private wander(
     scene: THREE.Scene,
     camera: THREE.Camera,
     size: { width: number; height: number },
@@ -130,49 +176,81 @@ class Driver {
     coarse: boolean,
     still: boolean,
   ) {
-    if (this.drift === "done") return
-    const moved = coarse ? visionHandle.current !== null : pointerState.movedAt !== this.lastMove
-    this.lastMove = pointerState.movedAt
-    if (!allowed || moved) {
+    // A pinch or a key counts as somebody being there, whatever the pointer.
+    // Where the pointer IS, not when it last reported: Chrome sends moves of
+    // its own when the page changes under a still mouse, and the arrival
+    // changes it for seconds on end.
+    const moved =
+      visionTouch.at !== this.lastTouch || (!coarse && (pointerState.x !== this.lastX || pointerState.y !== this.lastY))
+    this.lastX = pointerState.x
+    this.lastY = pointerState.y
+    this.lastTouch = visionTouch.at
+    if (!allowed || moved || still) {
       this.idle = 0
-      // Under way is spent, whatever stopped it.
-      if (this.drift === "going") {
-        this.drift = "done"
-        this.caught = 0
-      }
+      if (this.wandering) this.stopWandering(coarse)
       return
     }
     this.idle += dt
+    if (!this.wandering) {
+      if (this.idle < VISION_IDLE_SECONDS) return
+      this.wandering = true
+      this.hops = 0
+      this.nextHop(scene, camera, size)
+    }
 
-    if (this.drift === "going") {
-      this.drifted += dt
-      // A finger has nothing to take it back with, so it is left where it got to.
-      if (coarse && this.drifted >= VISION_DRIFT_SECONDS) {
-        this.drift = "done"
-        visionHandle.current = { x: this.to.x, y: this.to.y }
-      }
+    if (this.pause > 0) {
+      this.pause -= dt
+      if (this.pause <= 0) this.nextHop(scene, camera, size)
       return
     }
-    if (this.idle < (still ? 0.5 : VISION_IDLE_SECONDS)) return
-
-    this.erik ??= scene.getObjectByName("avatar-root") ?? null
-    if (!this.erik) return
-    this.erik.getWorldPosition(spot)
-    spot.y += ERIK_HEIGHT
-    spot.project(camera)
-    if (spot.z > 1 || Math.abs(spot.x) > 0.85 || Math.abs(spot.y) > 0.85) return
-    this.to.x = (spot.x * 0.5 + 0.5) * size.width
-    this.to.y = (0.5 - spot.y * 0.5) * size.height
-    if (still) {
-      this.drift = "done"
-      if (coarse) visionHandle.current = { x: this.to.x, y: this.to.y }
-      return
+    this.hopped += dt
+    const t = ease(Math.min(1, this.hopped / this.hopLength))
+    vision.x = this.from.x + (this.to.x - this.from.x) * t
+    vision.y = this.from.y + (this.to.y - this.from.y) * t - Math.sin(Math.PI * t) * size.height * VISION_WANDER.arc
+    // A finger's handle goes with it, so it is there to be picked up.
+    if (coarse && visionHandle.current) {
+      visionHandle.current.x = vision.x
+      visionHandle.current.y = vision.y
     }
-    // From wherever it is, or else in from the far side.
-    const shown = this.grow > 0.1
-    this.from.x = shown ? vision.x : size.width * 0.86
-    this.from.y = shown ? vision.y : size.height * 0.3
-    this.drift = "going"
+    if (this.hopped >= this.hopLength) this.pause = between(VISION_WANDER.pause)
+  }
+
+  private nextHop(scene: THREE.Scene, camera: THREE.Camera, size: { width: number; height: number }) {
+    this.from.x = vision.x
+    this.from.y = vision.y
+    if (this.hops > 0 || !this.findErik(scene, camera, size, this.to)) this.pickSpot(size)
+    this.hops += 1
+    this.hopped = 0
+    this.pause = 0
+    const across = Math.hypot(this.to.x - this.from.x, this.to.y - this.from.y) / Math.max(size.width, size.height)
+    const [shortest, longest] = VISION_WANDER.hop
+    this.hopLength = shortest + (longest - shortest) * Math.min(1, across / 0.6)
+  }
+
+  /** Somewhere it is not already, clear of the name and of the buttons. */
+  private pickSpot(size: { width: number; height: number }) {
+    const { left, right, top, bottom } = VISION_WANDER_AREA
+    const name = this.rect
+    const apart = Math.min(size.width, size.height) * 0.25
+    for (let tries = 0; tries < 8; tries++) {
+      this.to.x = size.width * (left + Math.random() * (right - left))
+      this.to.y = size.height * (top + Math.random() * (bottom - top))
+      const pad = vision.r * 0.5
+      const onName =
+        name !== null &&
+        this.to.x > name.left - pad && this.to.x < name.right + pad && this.to.y > name.top - pad && this.to.y < name.bottom + pad
+      const onButtons = this.to.x > size.width - BUTTONS.width && this.to.y < BUTTONS.height
+      const tooNear = Math.hypot(this.to.x - vision.x, this.to.y - vision.y) < apart
+      if (!onName && !onButtons && !tooNear) return
+    }
+  }
+
+  private stopWandering(coarse: boolean) {
+    this.wandering = false
+    this.pause = 0
+    // The mouse takes it back from wherever it got to; a finger finds it there.
+    if (coarse) visionHandle.current = { x: vision.x, y: vision.y }
+    else this.caught = 0
   }
 
   /** The two things on the page that go by it. */

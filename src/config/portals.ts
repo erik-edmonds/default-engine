@@ -17,7 +17,7 @@
 export type PortalHotspotId = "left-tree" | "upper"
 
 /** Which interior renders inside the portal's own scene. */
-export type PortalInteriorKind = "points" | "water" | "avatar" | "globe" | "minigame" | "vr"
+export type PortalInteriorKind = "points" | "water" | "avatar" | "globe" | "minigame" | "vr" | "categories" | "empty"
 
 export type PortalDestination =
   /** Entering offers a link out to another page. */
@@ -27,6 +27,10 @@ export type PortalDestination =
    *
    *  Each pin carries its own link. config/places.ts is the content. */
   | { kind: "places" }
+  /** Entering offers the kinds of work, one at a time, with arrows between
+   *  them; the name of the one in front is the link. config/projects.ts
+   *  PROJECT_CATEGORIES is the content. */
+  | { kind: "categories" }
   /** Entering shows nothing at all, because the interior IS the destination.
    *
    *  The shelved pool is the case: a link there would be telling you to go and
@@ -90,12 +94,11 @@ export const PORTALS: PortalDefinition[] = [
     // Changing this one line is the entire detachment, and putting it back is
     // the entire restoration.
     //
-    // What replaces it is the thing this site is now for: a VR headset you
-    // can walk up to.
-    interior: "vr",
-    // The whole of the work rather than one scan. It went straight to
-    // /scan/autzen, which left every other project reachable only by typing.
-    destination: { kind: "route", href: "/projects", label: "Projects" },
+    // What replaced it was a VR headset you could walk up to, and what
+    // replaces that is a turntable of the kinds of work -- the headset is now
+    // one of three, each the way on to its own kind.
+    interior: "categories",
+    destination: { kind: "categories" },
   },
   // THERE IS NO "02", AND THE GAP IS DELIBERATE. It was Reconstruction, on the
   // moon island, opening /detection -- which is on the /projects page with
@@ -107,23 +110,15 @@ export const PORTALS: PortalDefinition[] = [
     hotspotId: "upper",
     title: "Mini-Game!",
     bg: "#000000",
-    // THE GAME ITSELF, not the avatar that used to stand here.
-    //
-    // A portal should show what is behind it, and this one showed a figure
-    // with no connection to a racing game. The track and the car are the
-    // same models /mini-game loads, turning slowly -- no physics world, see
-    // MiniGameInterior.
-    interior: "minigame",
-    // A ROUTE, LIKE PROJECTS, AND FOR THE SAME REASON.
-    //
-    // This portal was "Contact" and offered CONTACT_LINKS. It is now the
-    // mini-game. The game is a full page with its own canvas and
-    // physics world; it could not be the interior of a window in the island
-    // scene without running a second simulation behind the first.
-    //
-    // The contact links did not vanish with it: CONTACT_LINKS is still the
-    // one table of them, and the contact hologram renders from it.
-    destination: { kind: "route", href: "/mini-game", label: "Play" },
+    // EMPTY FOR NOW. This held the racing game's track and car, turning
+    // slowly; the game moved to the Projects portal, as the controller on its
+    // turntable, and what goes in here is still to come. MiniGameInterior stays
+    // in the tree, and "minigame" here brings it back.
+    interior: "empty",
+    // No link either: the game is reached from Projects now. The contact
+    // links that this portal once offered live in CONTACT_LINKS, and the
+    // contact hologram renders from them.
+    destination: { kind: "none" },
   },
 ]
 

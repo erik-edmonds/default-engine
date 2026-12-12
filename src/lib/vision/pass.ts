@@ -3,8 +3,12 @@ import { Pass } from "postprocessing"
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js"
 
 import { VISION_POINTS, VISION_POINTS_FEW, VISION_RIM_COLOR } from "@/config/vision"
-import { vision, visionAlso, visionOnly, visionShows } from "@/helpers/vision"
+import { vision, visionAlso, visionCovers, visionOnly, visionShows } from "@/helpers/vision"
 import { visionCloud } from "@/lib/vision/points"
+
+/** Portals the circle can be behind at once. There are two on the island. */
+const MAX_COVERS = 2
+const CORNER = new THREE.Vector3()
 
 /** Near is the site's orange, far is the beacon's blue, and what is between
  *  them is neither: a straight mix of the two is gray. */
@@ -93,18 +97,43 @@ void main() {
 `
 
 const LENS = /* glsl */ `
+${VISION_DEPTH_GLSL}
 uniform sampler2D uView;
 uniform vec2 uSize;
 uniform vec3 uLens;
 uniform float uAll;
 uniform float uRatio;
 uniform vec3 uRim;
+uniform vec2 uCover[${MAX_COVERS * 4}];
+uniform vec3 uCoverZ[${MAX_COVERS}];
+uniform int uCovers;
+float side(vec2 a, vec2 b, vec2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); }
+/** 1 where a portal is the nearest thing: inside its outline on the screen,
+ *  and at its depth, so that a tree in front of one is still the tree. */
+float covered(vec2 p) {
+  if (uCovers == 0) return 0.0;
+  float w = inverseZ(ivec2(p));
+  for (int i = 0; i < ${MAX_COVERS}; i++) {
+    if (i >= uCovers) break;
+    vec4 s = vec4(
+      side(uCover[i * 4], uCover[i * 4 + 1], p),
+      side(uCover[i * 4 + 1], uCover[i * 4 + 2], p),
+      side(uCover[i * 4 + 2], uCover[i * 4 + 3], p),
+      side(uCover[i * 4 + 3], uCover[i * 4], p));
+    if (any(lessThan(s, vec4(0.0))) && any(greaterThan(s, vec4(0.0)))) continue;
+    // One over the distance is straight across a flat face on the screen.
+    float face = dot(uCoverZ[i], vec3(p, 1.0));
+    if (abs(w - face) < face * 0.03) return 1.0;
+  }
+  return 0.0;
+}
 void main() {
   float d = distance(gl_FragCoord.xy, uLens.xy) - uLens.z;
-  float inside = max(1.0 - smoothstep(-1.0, 1.0, d), uAll);
-  float rim = 1.0 - smoothstep(0.7 * uRatio, 1.6 * uRatio, abs(d));
+  float open = 1.0 - covered(gl_FragCoord.xy);
+  float inside = max(1.0 - smoothstep(-1.0, 1.0, d), uAll) * open;
+  float rim = (1.0 - smoothstep(0.7 * uRatio, 1.6 * uRatio, abs(d))) * open;
   // A little shade outside it, or it has no edge against a pale sky.
-  float shade = 0.4 * exp(-max(d, 0.0) / (9.0 * uRatio)) * (1.0 - inside);
+  float shade = 0.4 * exp(-max(d, 0.0) / (9.0 * uRatio)) * (1.0 - inside) * open;
   // Past one, so that the bright parts glow.
   vec3 view = texture2D(uView, gl_FragCoord.xy / uSize).rgb * 1.5;
   // The glass, darkening toward its edge.
@@ -158,6 +187,12 @@ export class VisionPass extends Pass {
       uAll: { value: 0 },
       uRatio: this.ratio,
       uRim: { value: new THREE.Color(VISION_RIM_COLOR) },
+      uDepth: this.depth,
+      uNear: this.near,
+      uFar: this.far,
+      uCover: { value: Array.from({ length: MAX_COVERS * 4 }, () => new THREE.Vector2()) },
+      uCoverZ: { value: Array.from({ length: MAX_COVERS }, () => new THREE.Vector3()) },
+      uCovers: { value: 0 },
     },
     vertexShader: FLAT_VERTEX,
     fragmentShader: LENS,
@@ -166,6 +201,8 @@ export class VisionPass extends Pass {
     depthWrite: false,
   }))
   private camera3d: THREE.PerspectiveCamera
+  /** One over each portal corner's distance, kept between frames. */
+  private inverse = [0, 0, 0, 0]
 
   constructor(camera: THREE.PerspectiveCamera) {
     super("VisionPass")
@@ -235,6 +272,8 @@ export class VisionPass extends Pass {
       object.visible = false
     }
 
+    this.findCovers(x0, y0, x1, y1)
+
     inputBuffer.scissor.copy(view.scissor)
     inputBuffer.scissorTest = true
     renderer.setRenderTarget(inputBuffer)
@@ -243,6 +282,63 @@ export class VisionPass extends Pass {
     inputBuffer.scissor.set(0, 0, inputBuffer.width, inputBuffer.height)
 
     renderer.autoClear = autoClear
+  }
+
+  /** The portals in the square being drawn: each one's outline in this
+   *  target's pixels, and its depth across them. */
+  private findCovers(x0: number, y0: number, x1: number, y1: number) {
+    const { uCover, uCoverZ, uCovers } = (this.lens.material as THREE.ShaderMaterial).uniforms
+    const corners = uCover.value as THREE.Vector2[]
+    const planes = uCoverZ.value as THREE.Vector3[]
+    const camera = this.camera3d
+    const { width, height } = this.view
+    let found = 0
+    for (const cover of visionCovers) {
+      if (found === MAX_COVERS) break
+      if (!cover.object.visible) continue
+      const base = found * 4
+      let behind = false
+      let left = Infinity
+      let right = -Infinity
+      let bottom = Infinity
+      let top = -Infinity
+      const inverse = this.inverse
+      for (let i = 0; i < 4; i++) {
+        // Round the face in order, so the outline is a loop.
+        const sx = i === 0 || i === 3 ? -1 : 1
+        const sy = i < 2 ? -1 : 1
+        CORNER.set((sx * cover.width) / 2, (sy * cover.height) / 2, 0)
+          .applyMatrix4(cover.object.matrixWorld)
+          .applyMatrix4(camera.matrixWorldInverse)
+        if (CORNER.z > -camera.near) {
+          behind = true
+          break
+        }
+        inverse[i] = -1 / CORNER.z
+        CORNER.applyMatrix4(camera.projectionMatrix)
+        const px = (CORNER.x * 0.5 + 0.5) * width
+        const py = (CORNER.y * 0.5 + 0.5) * height
+        corners[base + i].set(px, py)
+        left = Math.min(left, px)
+        right = Math.max(right, px)
+        bottom = Math.min(bottom, py)
+        top = Math.max(top, py)
+      }
+      if (behind || right < x0 || left > x1 || top < y0 || bottom > y1) continue
+      // One over the distance as a*x + b*y + c, from three of the corners.
+      const p0 = corners[base]
+      const p1 = corners[base + 1]
+      const p3 = corners[base + 3]
+      const det = (p1.x - p0.x) * (p3.y - p0.y) - (p3.x - p0.x) * (p1.y - p0.y)
+      if (Math.abs(det) < 1e-6) continue
+      const d1 = inverse[1] - inverse[0]
+      const d3 = inverse[3] - inverse[0]
+      const a = (d1 * (p3.y - p0.y) - d3 * (p1.y - p0.y)) / det
+      const b = ((p1.x - p0.x) * d3 - (p3.x - p0.x) * d1) / det
+      planes[found].set(a, b, inverse[0] - a * p0.x - b * p0.y)
+      found++
+    }
+    uCovers.value = found
   }
 
   override dispose() {

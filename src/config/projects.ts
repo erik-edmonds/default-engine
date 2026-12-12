@@ -230,3 +230,25 @@ export const CARD_SCALE = 0.85
 
 /** Look one up by its route, for the pages that render from this table. */
 export const projectByHref = (href: string) => PROJECTS.find((p) => p.href === href) ?? null
+
+/** The kinds of work, as the Projects portal shows them: one model each on a
+ *  turntable, with the name underneath linking on.
+ *
+ *  CATEGORIES ONLY. Which project belongs under which is still to be decided,
+ *  so for now two of them go to the whole list and the game goes to the game.
+ *  When a category gets a page of its own, its `href` is the one line to
+ *  change. */
+export type ProjectCategoryModel = "headset" | "chart" | "controller"
+
+export interface ProjectCategory {
+  id: string
+  model: ProjectCategoryModel
+  label: string
+  href: string
+}
+
+export const PROJECT_CATEGORIES: ProjectCategory[] = [
+  { id: "vision", model: "headset", label: "Computer Vision", href: "/projects" },
+  { id: "visualisation", model: "chart", label: "Visualisation", href: "/projects" },
+  { id: "racing", model: "controller", label: "Racing", href: "/mini-game" },
+]

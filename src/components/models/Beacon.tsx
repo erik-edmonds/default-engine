@@ -67,6 +67,52 @@ const COLOR_LAMBDA = 9
  *  is 60 of them a second. */
 const WANT = new THREE.Color()
 
+/** How much bigger than the orb its halo is. */
+const HALO_SCALE = 1.75
+
+/** The air around her lit up.
+ *
+ *  The glow used to come from bloom alone, and bloom only takes what is past
+ *  white -- at Low quality and on a phone that is very little, and she read as
+ *  a plain ball. A shell drawn from inside, added on top of what is behind it,
+ *  brightest where it hugs the orb and gone by its own edge, is there whatever
+ *  the post chain is doing. */
+function haloMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(IDLE_COLOR) }, uStrength: { value: 1.5 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uStrength;
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        // Seen from inside, so the normal points away: facing is how squarely
+        // this bit of the shell is behind the orb, 1 in the middle, 0 at its rim.
+        float facing = clamp(dot(-vNormal, vView), 0.0, 1.0);
+        // The orb covers the middle; what shows is the ring round it, fading
+        // out toward the shell's own edge.
+        float glow = pow(facing, 1.7) * uStrength;
+        // Deeper than the orb's own colour, so the air round her reads as blue
+        // light and not as a white haze.
+        gl_FragColor = vec4(uColor * uColor * 1.6 * glow, glow);
+      }`,
+    side: THREE.BackSide,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  })
+}
+
 export function Beacon({ route = "/", onActivate }: BeaconProps) {
   const router = useRouter()
   const mesh = useRef<THREE.Mesh>(null)
@@ -75,6 +121,9 @@ export function Beacon({ route = "/", onActivate }: BeaconProps) {
   // uniforms), and the two are not assignable.
   const material = useRef<React.ComponentRef<typeof MeshDistortMaterial>>(null)
   const play = useSfx()
+  const halo = useRef<THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>>(null)
+  const [haloShader] = useState(haloMaterial)
+  useEffect(() => () => haloShader.dispose(), [haloShader])
 
   const [pointerOver, setPointerOver] = useState(false)
   const [magnetHeld, setMagnetHeld] = useState(false)
@@ -128,6 +177,12 @@ export function Beacon({ route = "/", onActivate }: BeaconProps) {
       mat.transparent = front
       mat.needsUpdate = true
       if (mesh.current) mesh.current.renderOrder = front ? 1000 : 0
+      // Under the orb in the order, so the orb is laid over its own glow.
+      if (halo.current) {
+        halo.current.material.depthTest = !front
+        halo.current.material.needsUpdate = true
+        halo.current.renderOrder = front ? 999 : 0
+      }
     }
     if (lensLive.thinking) WANT.copy(BUSY_COLOR)
     else if (lensLive.open) WANT.copy(ACTIVE_COLOR)
@@ -139,6 +194,7 @@ export function Beacon({ route = "/", onActivate }: BeaconProps) {
     const t = 1 - Math.exp(-COLOR_LAMBDA * delta)
     mat.color.lerp(WANT, t)
     mat.emissive.lerp(WANT, t)
+    halo.current?.material.uniforms.uColor.value.copy(mat.emissive)
   })
 
   /** The registered target, kept so the JSX click can route through it. */
@@ -182,6 +238,7 @@ export function Beacon({ route = "/", onActivate }: BeaconProps) {
   }, [play, onActivate, route, router])
 
   return (
+    <>
     <mesh
       ref={mesh}
       onClick={(event) => {
@@ -211,8 +268,18 @@ export function Beacon({ route = "/", onActivate }: BeaconProps) {
         speed={5}
         color={IDLE_COLOR}
         emissive={IDLE_COLOR}
-        emissiveIntensity={0.8}
+        // Brighter than before but short of white: pushed far enough for bloom
+        // to take the core, she burned out to a flat pale disc. The halo is
+        // what glows now.
+        emissiveIntensity={1.5}
+        toneMapped={false}
       />
     </mesh>
+    {/* Not a child of the orb: nothing about the glow should be clickable, and
+        r3f raycasts children with their parent. */}
+    <mesh ref={halo} scale={HALO_SCALE} material={haloShader} raycast={() => null}>
+      <sphereGeometry args={[1, 32, 24]} />
+    </mesh>
+    </>
   )
 }

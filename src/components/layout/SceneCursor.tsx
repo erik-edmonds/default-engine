@@ -16,12 +16,9 @@ import {
   type CursorSpeedTier,
   type CursorState,
   type CursorTargetType,
+  DOM_HOVER_SELECTOR,
 } from "@/helpers/cursor"
 
-/** Elements that should put the cursor into its hover state without each
- *  component having to opt in. One delegated listener covers the sound toggle,
- *  the phase cube, the home logo and the loading screen's Enter button. */
-const DOM_HOVER_SELECTOR = "button, a, [data-cursor]"
 
 /** Velocity is measured from pointermove deltas, which are noisy at high
  *  polling rates; this smooths them into something the visuals can follow. */

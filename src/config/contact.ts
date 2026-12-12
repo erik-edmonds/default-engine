@@ -43,7 +43,7 @@ export const CONTACT_REACH = 10
 /** The stone's light, from 0 to 1, and how long it takes to breathe. It never
  *  goes out: the first version faded to nothing for half of every cycle, and
  *  a light you catch off is a light that is not there. */
-export const CONTACT_SEAM = { low: 0.7, high: 1, period: 5 }
+export const CONTACT_SEAM = { low: 0.7, high: 1, period: 10 }
 
 // --- the stage ------------------------------------------------------------
 

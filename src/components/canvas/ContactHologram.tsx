@@ -51,8 +51,9 @@ import { useSfx } from "@/helpers/useSfx"
 /** How you reach Erik: a rune stone on the moon island with light burning
  *  out of its carvings, and an icon built of stone grains standing over it. The
  *  cursor parts the grains; they always come back. The words underneath sit
- *  on a drum: the bracketed one in front is the link, and pressing either of
- *  the others turns the drum to bring it round.
+ *  in a row: the bracketed one in the middle is the link, and pressing either
+ *  of the others slides the row to bring it in. On a phone a swipe across the
+ *  icon or the words does the same.
  *
  *  While you are here the rest of the world goes dark and two lamps come up on
  *  it. See helpers/stage.ts.
@@ -81,16 +82,21 @@ const live = {
   veil: 0,
 }
 
-/** Where the drum of words has turned to, in words, and where it is headed.
- *  Never wrapped, so a turn from the last word to the first is one more step
- *  the same way and not a spin back through all of them. */
+/** Where the row of words has slid to, in words, and where it is headed.
+ *  Never wrapped, so a slide from the last word to the first is one more step
+ *  the same way and not a run back through all of them. */
 const drum = { turn: 0, target: 0 }
-/** How quickly the drum comes round. */
+/** How quickly the row slides. */
 const DRUM_LAMBDA = 7
-/** How far round the drum one word is, in radians. The word either side of
- *  the front one then stands one `live.step` out, and a word is turned out of
- *  sight behind the row's fade before it crosses to the other end. */
-const DRUM_ANGLE = 0.5
+
+/** Where on the screen the icon and its names are, in client pixels, so a
+ *  swipe there can be told from one anywhere else. Written by Hud every frame
+ *  the hologram is close enough to use. */
+const swipeArea = { left: 0, right: 0, top: 0, bottom: 0, ready: false }
+/** How far across a finger has to go to count, and how much more across than
+ *  down. */
+const SWIPE_PX = 40
+const SWIPE_SLANT = 1.5
 
 /** When something in here was last pressed, and when the icon last changed.
  *  Shared, because one click can arrive twice at two different things: the
@@ -124,6 +130,7 @@ const CASTER = new THREE.Raycaster()
 const LOCAL_RAY = new THREE.Ray()
 const TO_LOCAL = new THREE.Matrix4()
 const MIDDLE = new THREE.Vector3()
+const SWIPE_CORNER = new THREE.Vector3()
 
 // --- the grains -----------------------------------------------------------
 
@@ -723,12 +730,12 @@ function rowMaterial() {
   return material
 }
 
-/** `n` into the run from -half to +half, so every word has one place on the
- *  drum and crosses to the other end only out of sight at the back. */
+/** `n` into the run from -half to +half, so every word has one place in the
+ *  row and crosses to the other end only where it cannot be seen. */
 const aroundDrum = (n: number, count: number) => ((((n + count / 2) % count) + count) % count) - count / 2
 
-/** Bring word `index` round to the front: the short way, from wherever the
- *  drum is already headed. */
+/** Bring word `index` to the middle: the short way, from wherever the row is
+ *  already headed. */
 function turnDrumTo(index: number, count: number) {
   pressed.switched = performance.now()
   drum.target += aroundDrum(index - drum.target, count)
@@ -752,21 +759,18 @@ function Label({ index, active, onPress }: { index: number; active: number; onPr
     const node = group.current
     const type = text.current
     if (live.show <= 0 || !node || !type) return
-    // ONE TURN FOR THE WHOLE ROW, so the words move together as a drum and no
-    // word ever jumps: each is placed from the shared turn rather than chasing
-    // a slot of its own. The one leaving one end crosses to the other only at
-    // the back, where the row's fade has already taken it.
+    // ONE SLIDE FOR THE WHOLE ROW, so the words move together and no word ever
+    // jumps: each is placed from the shared position rather than chasing a
+    // slot of its own. The one leaving one end crosses to the other only once
+    // the row's fade has already taken it.
     const around = aroundDrum(index - drum.turn, count)
-    const angle = around * DRUM_ANGLE
-    const radius = live.step / Math.sin(DRUM_ANGLE)
-    node.position.x = radius * Math.sin(angle)
-    node.position.z = LABEL_Z + radius * (Math.cos(angle) - 1)
-    node.rotation.y = angle
+    // Flat across the screen: the words slide, they do not turn.
+    node.position.x = around * live.step
     node.scale.setScalar(live.type)
     const front = 1 - Math.min(1, Math.abs(around))
     fade.current = THREE.MathUtils.damp(fade.current, LABEL_FAINT + (1 - LABEL_FAINT) * front, 14, delta)
-    // Gone before it reaches the back, whatever the row's fade makes of a long
-    // word in a narrow window, so the crossing is never seen.
+    // Gone before it crosses, whatever the row's fade makes of a long word in
+    // a narrow window, so the crossing is never seen.
     const back = 1 - THREE.MathUtils.smoothstep(Math.abs(around), 1.05, 1.45)
     type.fillOpacity = fade.current * back * live.show
     // Only the word that is the link has an edge at all.
@@ -777,7 +781,7 @@ function Label({ index, active, onPress }: { index: number; active: number; onPr
 
   return (
     // Placed by the frame callback alone. A position prop here would be
-    // written again on every change of word, over the drum's own placing.
+    // written again on every change of word, over the row's own placing.
     <group ref={group} position={[0, LABEL_Y, LABEL_Z]}>
       {/* A magnet that ends inside the word, so it cannot still be holding
           this one when the pointer has reached the next. */}
@@ -834,12 +838,34 @@ function Brackets({ width }: { width: number }) {
  *  leans with the mouse, and either one skews a word. */
 function Hud({ children }: { children: React.ReactNode }) {
   const group = useRef<THREE.Group>(null)
-  useFrame(({ camera }) => {
-    if (!group.current || live.show <= 0) return
-    group.current.quaternion.copy(camera.quaternion)
+  useFrame(({ camera, size }) => {
+    swipeArea.ready = false
+    const node = group.current
+    if (!node || live.show <= 0) return
+    node.quaternion.copy(camera.quaternion)
     // Where the middle of the row is, from the camera's point of view.
-    row.uCentre.value = MIDDLE.copy(group.current.position).applyMatrix4(camera.matrixWorldInverse).x
+    row.uCentre.value = MIDDLE.copy(node.position).applyMatrix4(camera.matrixWorldInverse).x
     row.uReach.value = live.step
+    if (!live.near) return
+    // From the icon's top down to just under the names, and as wide as the
+    // row shows. Square to the screen like everything else in here, so two
+    // corners are enough.
+    node.updateMatrixWorld()
+    const reach = (live.step + 0.3) * live.type
+    const corner = (x: number, y: number) => {
+      SWIPE_CORNER.set(x, y, LABEL_Z).applyMatrix4(node.matrixWorld).project(camera)
+      return SWIPE_CORNER
+    }
+    const a = corner(-reach, CONTACT_GLYPH.y + CONTACT_GLYPH.size * 0.6)
+    const left = (a.x * 0.5 + 0.5) * size.width
+    const top = (0.5 - a.y * 0.5) * size.height
+    const b = corner(reach, LABEL_Y - 0.3)
+    if (a.z > 1 || b.z > 1) return
+    swipeArea.left = left
+    swipeArea.top = top
+    swipeArea.right = (b.x * 0.5 + 0.5) * size.width
+    swipeArea.bottom = (0.5 - b.y * 0.5) * size.height
+    swipeArea.ready = true
   })
   return (
     <group ref={group} position={CONTACT_POSITION}>
@@ -860,6 +886,47 @@ export function ContactHologram() {
   useEffect(() => {
     drum.turn = drum.target = 0
   }, [])
+
+  // A SWIPE ACROSS THE ICON OR THE NAMES slides to the next one, for a finger,
+  // which has no good way to aim at a small word at the side. Passive, and on
+  // the window like the grains' own listener: it watches the gesture and never
+  // claims it, so the island's own touch handling is untouched.
+  const step = useRef<(by: 1 | -1) => void>(() => {})
+  useEffect(() => {
+    step.current = (by) => select((((active + by) % count) + count) % count)
+  })
+  useEffect(() => {
+    let from: { x: number; y: number } | null = null
+    const start = (event: TouchEvent) => {
+      const t = event.touches[0]
+      from = null
+      if (event.touches.length !== 1 || !t || !live.near || !swipeArea.ready) return
+      const { left, right, top, bottom } = swipeArea
+      if (t.clientX < left || t.clientX > right || t.clientY < top || t.clientY > bottom) return
+      from = { x: t.clientX, y: t.clientY }
+    }
+    const end = (event: TouchEvent) => {
+      const t = event.changedTouches[0]
+      if (!from || !t) return
+      const dx = t.clientX - from.x
+      const dy = t.clientY - from.y
+      from = null
+      if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_SLANT) return
+      // Pushed left, so the next word comes in from the right.
+      step.current(dx < 0 ? 1 : -1)
+    }
+    const cancel = () => {
+      from = null
+    }
+    window.addEventListener("touchstart", start, { passive: true })
+    window.addEventListener("touchend", end, { passive: true })
+    window.addEventListener("touchcancel", cancel, { passive: true })
+    return () => {
+      window.removeEventListener("touchstart", start)
+      window.removeEventListener("touchend", end)
+      window.removeEventListener("touchcancel", cancel)
+    }
+  }, [step])
 
   // First in this subtree to run, so the rest read this frame's answer.
   useFrame((state, delta) => {

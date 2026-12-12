@@ -1,11 +1,12 @@
 "use client"
 
-import { Suspense, useCallback, useMemo, useRef, type ReactNode, type RefObject } from "react"
+import { Suspense, useCallback, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react"
 import * as THREE from "three"
 import { useFrame } from "@react-three/fiber"
 
 import Frame from "@/components/canvas/Card"
 import { prefersReducedMotion } from "@/helpers/motion"
+import { coverVision } from "@/helpers/vision"
 import { PortalLiveContext, roomDark, roomLight } from "@/helpers/portalLive"
 import { StillLoading } from "@/helpers/warmup"
 
@@ -248,6 +249,17 @@ export function HotspotPortal({ position, rotation, id, name, bg, sleepBg, inter
   // the racetrack had downloaded. They are mounted from the start now, so the
   // loading screen covers it, behind a boundary of their own.
   const contents = useRef<THREE.Group>(null)
+  // The Lens goes behind the portal, frame and all: nothing through it is the
+  // island, so the machine view has nothing to say there. See VisionPass.
+  useEffect(() => {
+    const object = group.current
+    if (!object) return
+    return coverVision({
+      object,
+      width: PORTAL_WIDTH + FRAME_THICKNESS * 2,
+      height: PORTAL_HEIGHT + FRAME_THICKNESS * 2,
+    })
+  }, [])
   const awake = useRef(false)
   const resting = useCallback(() => !awake.current, [])
   /** Seconds the camera has been stopped here, and where it was last frame. */

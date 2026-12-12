@@ -385,6 +385,12 @@ export function isSceneInputSuppressed() {
  *  while the pointer is on one, the scene has nothing to say. */
 let pointerOverChrome = false
 
+/** Elements that should put the cursor into its hover state without each
+ *  component having to opt in. One delegated listener (SceneCursor) covers the
+ *  sound toggle, the phase cube, the home logo and the loading screen's Enter
+ *  button. */
+export const DOM_HOVER_SELECTOR = "button, a, [data-cursor]"
+
 export function setPointerOverChrome(value: boolean) {
   pointerOverChrome = value
   // Drop any magnet held as the pointer arrives on a control, for the same
@@ -398,6 +404,19 @@ export function setPointerOverChrome(value: boolean) {
     cursorLock.current = null
     held.onLockChange?.(false)
   }
+}
+
+/** Look again at what is under a pointer that has not moved.
+ *
+ *  The flag above is only ever set by `pointerover`, and a control that goes
+ *  away under a still pointer fires none: click Enter, the loading screen
+ *  unmounts, and the page goes on believing the pointer is on a button until
+ *  the mouse next moves. Whatever waits on the scene having the pointer --
+ *  the Lens, first of all -- waited with it. */
+export function recheckPointerOverChrome(x: number, y: number) {
+  if (typeof document === "undefined") return
+  const match = document.elementFromPoint(x, y)?.closest?.(DOM_HOVER_SELECTOR) as HTMLElement | null | undefined
+  setPointerOverChrome(!!match && !match.hasAttribute("disabled") && match.dataset.cursor !== "text")
 }
 
 export function isPointerOverChrome() {

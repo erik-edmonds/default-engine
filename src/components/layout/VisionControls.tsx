@@ -14,6 +14,7 @@ import {
   visionAllowed,
   visionFlooded,
   visionHandle,
+  touchVisionHandle,
   visionHandleNode,
 } from "@/helpers/vision"
 
@@ -194,6 +195,8 @@ export function VisionHandle() {
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId)
         press.current = { x: event.clientX, y: event.clientY, moved: false }
+        // Taken hold of: a look round under way stops here.
+        touchVisionHandle()
       }}
       onPointerMove={(event) => {
         const start = press.current

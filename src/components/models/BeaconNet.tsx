@@ -27,9 +27,16 @@ const ROWS = 34
 const JITTER = 0.36
 /** Seconds between rings climbing the net. The stone breathes at the same
  *  rate (CONTACT_SEAM). */
-const RING_SECONDS = 5
-/** Patches. Each lives for about two seconds out of every four or five. */
+const RING_SECONDS = 10
+/** How fast the net lives against the clock. At 1 the patches came and went
+ *  and the wires shivered at a pace that read as agitated. */
+const NET_SPEED = 0.5
+/** Patches. Each lives for about two of its own seconds out of every four or
+ *  five; see LIT_SHARE. */
 const PATCHES = 7
+/** How much of its life a patch is lit for, against the first version. Below 1
+ *  leaves more of the net dark at any moment without dimming what is lit. */
+const LIT_SHARE = 0.8
 /** Above the stone, where the near half of the net starts to go and where it
  *  has gone. The icon's lower edge, seen from above, is a little past this. */
 const NEAR_TOP = [0.9, 1.4]
@@ -198,7 +205,7 @@ function placePatch(i: number, time: number, out: THREE.Vector4) {
   const cycle = 4 + i * 0.43
   const clock = time + i * 1.9
   const turn = Math.floor(clock / cycle)
-  const life = 1.7 + (hash(turn, i + 40) + 0.5) * 0.8
+  const life = (1.7 + (hash(turn, i + 40) + 0.5) * 0.8) * LIT_SHARE
   const age = (clock - turn * cycle) / life
   if (age >= 1) return 0
   // Either side of the icon, where it can be seen: straight behind, it would
@@ -235,11 +242,13 @@ export function BeaconNet({
     node.visible = light.veil > 0
     if (!node.visible) return
     // Held, one patch lit, for anyone who has asked for less motion.
-    const time = still ? 0.6 : state.clock.elapsedTime
+    const time = still ? 0.6 : state.clock.elapsedTime * NET_SPEED
     const { uniforms } = node.material
     uniforms.uTime.value = time
-    // Past the top before it starts again, so it is never seen to jump.
-    uniforms.uRing.value = still ? -1 : ((time / RING_SECONDS) % 1) * 1.4 - 0.2
+    // Past the top before it starts again, so it is never seen to jump. On the
+    // wall clock, so RING_SECONDS means seconds.
+    const ringTime = still ? 0 : state.clock.elapsedTime
+    uniforms.uRing.value = still ? -1 : ((ringTime / RING_SECONDS) % 1) * 1.4 - 0.2
     uniforms.uStrength.value = light.veil
     for (let i = 0; i < PATCHES; i++) uniforms.uLit.value[i] = placePatch(i, time, uniforms.uPatch.value[i])
   })
