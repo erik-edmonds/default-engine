@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { Suspense, useEffect, useRef, useState } from "react"
 import { ISLAND_ROTATION_Y } from "@/config/positions"
 import * as THREE from "three"
 import { Bvh } from "@react-three/drei"
@@ -8,7 +8,6 @@ import { registerCursorSurface } from "@/helpers/cursor"
 import { Clouds } from "@/components/canvas/Sky"
 import { Merged } from "@/components/models/MergedScene"
 import { ringClouds, CLOUD_RING_LOW, CLOUD_RING_HIGH } from "@/config/store"
-import { Pokeball, type PokeballHandle } from "@/components/models/Pokeball"
 import { WaterfallFoam } from "@/components/models/Waterfall"
 import { Charizard } from "@/components/models/Charizard"
 import { PalmTree } from "@/components/models/PalmTree"
@@ -17,8 +16,6 @@ import { Gull } from "@/components/models/Gull"
 import { SeagullFlock } from "@/components/canvas/SeagullFlock"
 import { Thunder } from "@/components/canvas/Thunder"
 import { RainController } from "@/components/canvas/RainController"
-import { skyWorldMounted } from "@/helpers/StateProvider"
-import { useAtomValue } from "jotai"
 import { Sign } from "@/components/models/Sign"
 import { Hologram } from "@/components/models/Hologram"
 import { opticsRun } from "@/helpers/optics"
@@ -26,9 +23,6 @@ import { toggleLensPanel } from "@/helpers/lensPanel"
 import { OpticsPulse } from "@/components/canvas/OpticsPulse"
 import { DetectionBrackets } from "@/components/canvas/DetectionBrackets"
 import { ContactHologram } from "@/components/canvas/ContactHologram"
-
-/** Parked with the journey, so not downloaded until something flies it. */
-const PaperSky = lazy(() => import("@/components/canvas/PaperSky").then((m) => ({ default: m.PaperSky })))
 
 /** Module scope, so the identity is stable for the session. The beacon
  *  re-registers its magnetic target whenever this changes, and an inline arrow
@@ -50,16 +44,11 @@ const startOptics = () => {
   if (!opticsRun.start()) toggleLensPanel()
 }
 
-export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: React.Ref<PokeballHandle>; showSeagulls?: boolean }) {
+export function Scene({ showSeagulls = true }: { showSeagulls?: boolean }) {
     // The island itself is the cursor's depth reference. Registered as a
     // curated raycast surface rather than letting the cursor ray the whole
     // scene -- see the note on cursorSurfaces in helpers/cursor.ts for why
     // scene.children is not an option here.
-    // The paper world is mounted only for the journey. Reading the atom here
-    // rather than threading a prop: it is already the global "we are up there"
-    // signal and several components read it the same way.
-    const inSky = useAtomValue(skyWorldMounted)
-
     const islandRef = useRef<THREE.Group>(null)
     useEffect(() => {
         if (!islandRef.current) return
@@ -153,19 +142,6 @@ export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: Reac
             <PalmTree name="palm-near" scale={0.65} position={[-2.92,-1.48,-1.57]} rotation={[0,Math.PI/4 - Math.PI/12,Math.PI/12]}/>
             <PalmTree name="palm-left" scale={0.55} position={[-0.13,-1.4,-3.08]} rotation={[0,-Math.PI/3 - Math.PI/12,-Math.PI/16]} windOffset={1.7}/>
             <PalmTree name="palm-right" scale={0.72} position={[0.36,-1.43,-1.83]} rotation={[0,Math.PI/1.6 - Math.PI/12,Math.PI/20]} windOffset={3.4}/>
-            {/* BACK WHERE IT STARTED, and the LENS moved instead.
-                
-                This was dragged 1.07 units inboard so the board would be in
-                frame on a phone, which worked and cost more than it bought:
-                it landed on top of the Poke Ball, and two rounds of shuffling
-                the ball around it produced a beach where the sign, the ball,
-                the deck chair and the avatar were all stacked into the same
-                corner -- "it feels too squeezed in".
-                
-                The composition was never the problem; the field of view was.
-                ISLAND_FOV_Y_PORTRAIT opens far enough to hold the original
-                layout instead, which is the change that was rejected earlier
-                as too large and is the right one. */}
             {/* Where the fall meets the sea. */}
             <WaterfallFoam scale={0.62} position={[-1.9,-4.1,-12.7]}/>
             {/* Both mounted once for the whole scene, not per-Clouds-group --
@@ -191,24 +167,6 @@ export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: Reac
                 Named so the survey can find it -- it is the one target in the
                 "alive" class that is not a bird. */}
             <Charizard name="charizard" scale={0.1} position={[12.54,3.63,-17.17]} rotation={[0,Math.PI + Math.PI/18 - Math.PI/12,0]}/>
-            {/* The scuba gear used to stand here, and clicking it dived the
-                avatar off the island edge and cut to /portfolio. It is gone
-                because it was the second door to a room that already had one:
-                the Models portal's destination is that same page (see
-                config/portals.ts), and a portal you can see from the journey is
-                a better entrance than a prop on a beach you have to find. */}
-            {/* The sky journey's entry point, unparked now that the camera
-                actually flies it: CameraController.beginSkyJourney and
-                setSkyOffset were empty functions, so releasing the Dragonite
-                used to leave the camera sitting still while the avatar and the
-                captions ran the whole sequence without it. */}
-            {/* BACK WHERE IT STARTED TOO, on the sign's right.
-                
-                The sign's arrow points RIGHT -- left-to-right under the words
-                with its head at the board's right end -- so this is the side
-                the ball always belonged on, and the pair read correctly until
-                the sign was moved on top of it. With the sign returned and
-                the lens opened, neither has to give way to the other. */}
             {/* The hologram is a beacon, and the beacon is the device that
                 follows the screen when clicked. This is the basic framework
                 for adding AI into the scene.
@@ -238,11 +196,6 @@ export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: Reac
                 actually qualify for accelerat  ion -- the instanced clouds in
                 the Bvh above do not, which is why that one buys almost
                 nothing. */}
-            {/* The destination. Nothing paper exists on the island -- the
-                whole world mounts with the journey and unmounts with it, so
-                the island's own Clouds and its cloud-placement constants are
-                untouched. See components/canvas/PaperSky.tsx. */}
-            {inSky && <Suspense fallback={null}><PaperSky active /></Suspense>}
             <Bvh firstHitOnly>
                 {/* Named so the scene graph says which subtree is the solid
                     world. The journey path's clearance check needs to measure

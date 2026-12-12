@@ -23,8 +23,6 @@ interface JourneyRailProps {
   labels: Record<string, string>
   /** True once the scene is live and the rail has something to report. */
   visible: boolean
-  /** Lays the rail along the bottom edge instead of up the right one. */
-  horizontal: boolean
   /** The destination the camera is parked in front of a portal at, or null
    *  anywhere else -- mid-passage, and at Home, which has no portal.
    *
@@ -91,7 +89,7 @@ interface JourneyRailProps {
  * that would sweep the camera through Mini-Game on the way and announce a place
  * you did not choose.
  */
-export function JourneyRail({ labels, visible, horizontal, parkedAt, canTravel, onJump, onEnterPortal, enterableStops }: JourneyRailProps) {
+export function JourneyRail({ labels, visible, parkedAt, canTravel, onJump, onEnterPortal, enterableStops }: JourneyRailProps) {
   const [progress, setProgress] = useState(0)
   const [awake, setAwake] = useState(false)
   // Set while a finger is down on the rail: a control that fades on its own is
@@ -161,15 +159,12 @@ export function JourneyRail({ labels, visible, horizontal, parkedAt, canTravel, 
   // whenever a tap would work would now be permanent chrome over the scene,
   // which is the thing the scrollbar behaviour above exists to avoid.
   const shown = visible && (awake || parkedAt !== null)
-  // Which axis a stop's position is written to. The rest of the difference
-  // between the two orientations is CSS.
-  const along = horizontal ? "left" : "top"
 
   return (
     <nav
       aria-label="Journey progress"
       className="journey-rail"
-      data-horizontal={horizontal ? "true" : "false"}
+      data-horizontal="false"
       // Arrow keys move between stops, which is the toolbar pattern a keyboard
       // user will try first. Tab already steps through them, so this is an
       // addition rather than the only way in -- if it fails, nothing is lost.
@@ -201,7 +196,7 @@ export function JourneyRail({ labels, visible, horizontal, parkedAt, canTravel, 
       <div className="journey-rail-track" aria-hidden="true">
         <div
           className="journey-rail-fill"
-          style={horizontal ? { width: pct(progress * 100) } : { height: pct(progress * 100) }}
+          style={{ height: pct(progress * 100) }}
         />
       </div>
 
@@ -231,7 +226,7 @@ export function JourneyRail({ labels, visible, horizontal, parkedAt, canTravel, 
             onClick={
               enterable ? () => onEnterPortal!(stop.id) : reachable ? () => onJump(stop.id) : undefined
             }
-            style={{ [along]: pct(stop.scroll * 100) } as React.CSSProperties}
+            style={{ top: pct(stop.scroll * 100) }}
           >
             <span className="journey-rail-mark" aria-hidden="true" />
             <span className="journey-rail-label" aria-hidden="true">

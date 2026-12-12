@@ -22,7 +22,7 @@ const PROP_MAGNETIC_RADIUS = 155
 /** Radius of the invisible touch target, in the group's own space -- the
  *  outer group carries scale 0.25, so this is 0.8 world units across. Sized to
  *  be comfortably larger than the instrument without reaching the avatar
- *  (1.4 units away) or the Poke Ball. */
+ *  (1.4 units away). */
 const TOUCH_HIT_RADIUS = 3.2
 
 export function Guitar(props: ThreeElements['group']) {

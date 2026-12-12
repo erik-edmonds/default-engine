@@ -23,7 +23,7 @@ import { useCoarsePointer } from "@/helpers/useCoarsePointer"
  *  lower one has served its minimum visible time.
  *
  *  The one left is a portal beat. The three discovery nudges that used to sit
- *  below it -- guitar, clouds, pokeball -- are suggestions in the avatar's
+ *  below it -- guitar, clouds -- are suggestions in the avatar's
  *  queue now; hints.ts's header says why those could move and this could not.
  *  With them went the whole idle-and-re-arm apparatus that existed to ration
  *  one slot between four competing nudges, two of which realistically never

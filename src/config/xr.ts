@@ -1,7 +1,7 @@
 /** Every number the VR island is tuned by, in one table.
  *
  *  Here rather than beside their use for the same reason config/journey.ts
- *  and config/paperSky.ts exist: these are the values someone will want to
+ *  exists: these are the values someone will want to
  *  change after five minutes in a headset, and hunting them across six
  *  components with a headset on is not a thing anyone should have to do.
  */

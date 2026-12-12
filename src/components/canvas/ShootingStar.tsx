@@ -15,21 +15,30 @@ import { prefersReducedMotion } from "@/helpers/motion"
  *  hidden with them -- which is to say only at night -- and while that group
  *  is hidden it does nothing at all. */
 
-/** Seconds between one star and the next, and how long each one lasts. */
-const GAP = [2.4, 3.6] as const
-const LIFE = [1.2, 1.7] as const
+/** Seconds from the start of one star to the start of the next, and how long
+ *  each one lasts. Twice as long as they were, now that they cross three times
+ *  the sky: at the old life the head moved three times as fast and read as a
+ *  flick rather than a fall. */
+const GAP = [3.4, 4.6] as const
+const LIFE = [2.4, 3.4] as const
 /** How far out it is drawn: inside the shell <Stars> scatters over (100-150). */
 const DISTANCE = 110
-/** How long the streak is at its longest, and how far its head travels. */
-const TAIL = [15, 24] as const
-const TRAVEL = [38, 58] as const
-/** Where on the screen it may start, in normalised device coordinates. */
-const START_X = 0.8
-const START_Y = [0.05, 0.85] as const
-/** How steeply it falls, below horizontal on the screen. */
-const FALL = [20, 40] as const
+/** How long the streak is at its longest, and how far its head travels.
+ *  Doubled from 15-24, with the width, after seeing them: they were too small
+ *  and too short to read as anything more than a moving star. */
+const TAIL = [30, 48] as const
+/** Three times the 38-58 it was, so a star crosses most of the view. */
+const TRAVEL = [114, 174] as const
+/** Where on the screen it may start, in normalised device coordinates: mostly
+ *  on the side it comes from (a little past the middle at most), so the long
+ *  run crosses the view instead of leaving it at once. */
+const START_X = [-0.25, 0.85] as const
+const START_Y = [0.2, 0.85] as const
+/** How steeply it falls, below horizontal on the screen: a shallow slide, not
+ *  the 20-40 degree drop it had, which read as falling into the sea. */
+const FALL = [6, 14] as const
 /** How wide the streak is, in world units at DISTANCE: a few pixels. */
-const WIDTH = 0.5
+const WIDTH = 1
 
 /** How many places to try for a star in open sky before waiting a moment
  *  and trying again. */
@@ -78,11 +87,14 @@ const SCRATCH = new THREE.Box3()
  *  the sea) is passed over, and the test is against each mesh's bounds, not
  *  its triangles: a little over-careful at the edges, and cheap enough to run
  *  once a star. */
-function pathIsClear(camera: THREE.Camera, travel: number) {
-  // Where it starts and halfway: the first half is where the head is
-  // brightest, and asking the whole run to be clear found nowhere often.
-  for (let step = 0; step <= 2; step++) {
-    POINT.copy(FROM).addScaledVector(HEADING, (travel * step) / 4)
+function pathIsClear(camera: THREE.Camera, travel: number, tail: number) {
+  // Where the tail starts, where the head starts, and the first sixth of the
+  // run: the stretch where it is first seen. Asking more of the run to be
+  // clear found nowhere at all from Home, where the rock and the moon fill
+  // most of the sky; past this it may go behind things, which it is drawn to
+  // do. The tail's start counts because it is half the streak.
+  for (let step = -1; step <= 2; step++) {
+    POINT.copy(FROM).addScaledVector(HEADING, step < 0 ? -tail : (travel * step) / 12)
     RAY.origin.copy(camera.position)
     RAY.direction.copy(POINT).sub(camera.position).normalize()
     for (let i = 0; i < solidCount; i++) {
@@ -136,8 +148,8 @@ function streakMaterial() {
         float edge = 1.0 - smoothstep(along * 0.9, along * 0.9 + 0.1, across);
         float body = pow(along, 2.2);
         float head = smoothstep(0.9, 1.0, along) * (1.0 - smoothstep(0.0, 0.6, across));
-        float glow = (body * 0.9 + head * 1.6) * edge * uFade;
-        gl_FragColor = vec4(vec3(1.0, 0.97, 0.9) * glow * 1.4, glow);
+        float glow = (body * 0.9 + head * 2.4) * edge * uFade;
+        gl_FragColor = vec4(vec3(1.0, 0.97, 0.9) * glow * 2.6, min(glow, 1.0));
       }`,
     transparent: true,
     blending: THREE.AdditiveBlending,
@@ -184,18 +196,19 @@ export function ShootingStar() {
       UP.setFromMatrixColumn(camera.matrixWorld, 1)
       BACK.setFromMatrixColumn(camera.matrixWorld, 2)
       r.travel = between(TRAVEL)
+      r.tail = between(TAIL)
       EYE.copy(camera.position)
       solidCount = 0
       scene.traverseVisible(gatherSolid)
       let clear = false
       for (let attempt = 0; attempt < TRIES && !clear; attempt++) {
-        AT.set((Math.random() * 2 - 1) * START_X, between(START_Y), 0.5).unproject(camera)
+        const side = Math.random() < 0.5 ? -1 : 1
+        AT.set(-side * between(START_X), between(START_Y), 0.5).unproject(camera)
         AT.sub(camera.position).normalize().multiplyScalar(DISTANCE).add(camera.position)
         FROM.copy(AT)
         const fall = THREE.MathUtils.degToRad(between(FALL))
-        const side = Math.random() < 0.5 ? -1 : 1
         HEADING.copy(RIGHT).multiplyScalar(Math.cos(fall) * side).addScaledVector(UP, -Math.sin(fall)).normalize()
-        clear = pathIsClear(camera, r.travel)
+        clear = pathIsClear(camera, r.travel, r.tail)
       }
       // Nowhere open this time: look again shortly rather than fire one that
       // cannot be seen.
@@ -208,7 +221,6 @@ export function ShootingStar() {
       BASIS.makeBasis(HEADING, UP, BACK)
       node.quaternion.setFromRotationMatrix(BASIS)
       r.life = between(LIFE)
-      r.tail = between(TAIL)
       r.age = 0
       r.active = true
     }

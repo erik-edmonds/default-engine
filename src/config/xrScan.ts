@@ -1,7 +1,7 @@
 /** Every tuned number for the scan viewer in a headset, in one table.
  *
- *  Here rather than beside their use for the reason config/journey.ts and
- *  config/paperSky.ts exist: these are the values someone will want to change
+ *  Here rather than beside their use for the reason config/journey.ts
+ *  exists: these are the values someone will want to change
  *  after five minutes wearing a headset, and hunting them across six
  *  components with a headset on is not a thing anyone should have to do.
  */

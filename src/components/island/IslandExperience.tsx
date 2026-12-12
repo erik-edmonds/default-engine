@@ -8,9 +8,7 @@ import gsap from "gsap";
 import { Canvas } from "@react-three/fiber";
 import { useProgress } from '@react-three/drei'
 import { budgetPortalTargets } from '@/helpers/usePortalTargetBudget'
-import { skyScroll, resetSkyScroll } from '@/helpers/skyScroll'
-import { useSkyLenis, SKY_SCROLL_SCREENS } from '@/helpers/useSkyLenis'
-import { useAppState, raining, clicked, pointer, inSkyJourney, goHomeRequest, musicEnabled, titleScreenActive, sfxEnabled, portalExitRequest, portalEnterRequest , skySequenceStarted} from "@/helpers/StateProvider";
+import { useAppState, raining, pointer, goHomeRequest, titleScreenActive, sfxEnabled, portalExitRequest, portalEnterRequest } from "@/helpers/StateProvider";
 import { useSfx } from "@/helpers/useSfx";
 import SoundToggle from "@/components/layout/SoundToggle";
 import { AmbientBeds } from "@/components/layout/AmbientBeds";
@@ -18,7 +16,7 @@ import { Scene } from "@/components/canvas/Scene";
 import { CameraController, type CameraControllerHandle } from "@/components/canvas/CameraController";
 import { OpticsCamera } from "@/components/canvas/OpticsCamera";
 import { opticsHoldsInput, opticsPhase } from "@/helpers/optics";
-import { AvatarController, type AvatarControllerHandle } from "@/components/canvas/AvatarController";
+import { AvatarController } from "@/components/canvas/AvatarController";
 import { Environment } from "@/components/canvas/Environment";
 import { BLOOM_INTENSITY, bloomRun, PostEffects } from "@/components/canvas/PostEffects";
 import { QualityWatch, SceneWarmup, ShadowCasters } from "@/components/canvas/SceneWarmup";
@@ -68,11 +66,10 @@ import { armXr, xrArmed, xrPhase, xrRenderer } from "@/helpers/xr";
 import { SceneCursor } from "@/components/layout/SceneCursor";
 import { useHintDirector } from "@/helpers/useHintDirector";
 import { useCoarsePointer } from "@/helpers/useCoarsePointer";
-import type { PokeballHandle } from "@/components/models/Pokeball";
-import { pointerState, setSceneInputSuppressed } from "@/helpers/cursor";
-import { setVisionAllowed, toggleVision } from "@/helpers/vision";
+import { pointerState, setSceneInputSuppressed, trackPointer } from "@/helpers/cursor";
+import { requestVisionFlood, setVisionAllowed, toggleVision } from "@/helpers/vision";
 import { VisionDriver } from "@/components/canvas/VisionLens";
-import { VisionButton, VisionHandle, VisionPinch } from "@/components/layout/VisionControls";
+import { VisionHandle, VisionKeys, VisionPinch } from "@/components/layout/VisionControls";
 import { VisionName } from "@/components/layout/VisionName";
 import { useShortViewport } from "@/helpers/useShortViewport";
 import {
@@ -83,20 +80,13 @@ import {
   routeBetween,
   type JourneyStopId,
 } from "@/config/journey";
-import {
-  SKY_TEXT_CUES,
-  SKY_TEXT_LEAD,
-} from "@/config/skyJourney";
-import { SkyCaption } from "@/components/layout/SkyCaption";
-import { SkyContact } from "@/components/layout/SkyContact";
 import { SiteMenu } from "@/components/layout/SiteMenu";
 import { AchievementToast } from "@/components/layout/AchievementToast";
 // Aliased: drei exports a useProgress too (the asset loader's), and it is
 // already imported here for the loading screen.
 import { useProgress as useAchievementProgress } from "@/helpers/achievements";
-// The island's lens. The sky narrows to SKY_FOV_Y during the climb (see
-// CameraController), and the corridor's geometry is derived from THAT.
-import { ISLAND_FOV_Y } from "@/config/paperSky";
+// The island's lens; CameraController widens it on a portrait frame.
+import { ISLAND_FOV_Y } from "@/config/camera";
 
 /** The camera's depth range.
  *
@@ -117,6 +107,7 @@ import PhaseCube from "@/components/canvas/PhaseCube";
 import { NavigationProvider } from "@/components/layout/Navigation";
 import { LoadingScreen, type LoadingScreenHandle } from "@/components/layout/LoadingScreen";
 import { JourneyRail } from "@/components/layout/JourneyRail";
+import { ScrollHint } from "@/components/layout/ScrollHint";
 import { MinimapStage } from "@/components/layout/MinimapStage";
 import { MinimapMarker } from "@/components/canvas/MinimapRenderer";
 
@@ -334,14 +325,11 @@ export default function IslandExperience() {
   // The same value where a bare event listener can read it. onScrollTick runs
   // from a window listener registered once, so it reads every gate through a
   // ref rather than closing over the render's value -- see scrollNavActive.
-  /** The Poke Ball, so returning home can shut it. */
-  const pokeballRef = useRef<PokeballHandle>(null);
   const openPortalRef = useRef(openPortal);
   // Written from an effect, not during render: the compiler's react-hooks/refs
   // rule rejects the latter, and a one-commit lag is immaterial to a listener
   // that only runs on a user gesture.
   useEffect(() => { openPortalRef.current = openPortal }, [openPortal]);
-  const [motion, setMotion] = useState(false);
   const [islandMounted, setIslandMounted] = useState(false);
   // Gates the loading screen: once the scene can render (sceneReady) but
   // before `started`, LoadingScreen's point cloud is up and the scene is
@@ -374,9 +362,14 @@ export default function IslandExperience() {
   // were actually loading (sceneReady false), the logo sat on top of the
   // loading screen.
   useEffect(() => { setTitleScreenActive(!started); }, [started, setTitleScreenActive]);
+  // The pointer, followed from the loading screen until SceneCursor mounts
+  // with `started` and takes over -- so the lens and the cursor arrive where
+  // the mouse already is. Touch is ignored inside it. See trackPointer.
+  useEffect(() => {
+    if (started) return;
+    return trackPointer();
+  }, [started]);
   const [nameStamped, setNameStamped] = useState(false);
-  /** Which of SKY_TEXT_CUES is current, or -1 before the first. */
-  const [skyCueIndex, setSkyCueIndex] = useState(-1);
   const [active, setActive] = useState(0);
   // A marker is hidden in exactly two cases:
   // - `current`: wherever the camera is at/heading to right now -- its own
@@ -506,7 +499,7 @@ export default function IslandExperience() {
     [requestPortalExit],
   );
   // "The visitor has engaged with the scene at least once." Flips true on
-  // the first genuine interaction (a pointer move, a hotspot, the Poke Ball,
+  // the first genuine interaction (a pointer move, a hotspot,
   // or the Gear).
   //
   // It used to gate the "Click to Explore" caption, which is gone. It is
@@ -521,38 +514,11 @@ export default function IslandExperience() {
   const isCoarsePointer = useCoarsePointer();
   const isShortViewport = useShortViewport();
   const isRaining = useAtomValue(raining);
-  const rotate = useAtomValue(clicked);
   const [dragged, setDragged] = useAtom(pointer);
-  const setInSkyJourneyAtom = useSetAtom(inSkyJourney);
-  // THE PAPER WORLD IS NOT PRE-WARMED WHILE THE JOURNEY IS PARKED.
-  //
-  // This used to flip `skyWorldMounted` 2.5s after the island started, so the
-  // ~21MB of cardboard cloud and star would be fetched and their textures
-  // uploaded while nothing was animating -- rather than on the Poke Ball
-  // click, where the stall landed inside zoomIn's tween and gsap's
-  // lagSmoothing(0) turned it into a visible jump.
-  //
-  // That was the right fix for a journey you could enter. There is no longer
-  // a click to protect, so all it did was download twenty-one megabytes and
-  // build an invisible world on every island visit. Restoring it is this
-  // effect again -- see the re-enable list at the top of config/skyJourney.ts.
-
-  const setSkySequenceStarted = useSetAtom(skySequenceStarted);
-  const skySequenceValue = useAtomValue(skySequenceStarted);
-  // Read, not just written: the journey rail hides while the sky sequence
-  // owns the camera, since the scroll no longer means anything then.
-  const isInSkyJourneyValue = useAtomValue(inSkyJourney);
-  // The journey's scroll. Alive only up in the paper world; see useSkyLenis.
-  useSkyLenis(isInSkyJourneyValue);
   const goHomeRequestValue = useAtomValue(goHomeRequest);
-  const setMusicEnabled = useSetAtom(musicEnabled);
   const setSfxEnabled = useSetAtom(sfxEnabled);
   const playSfx = useSfx();
   const cameraControllerRef = useRef<CameraControllerHandle>(null);
-  const avatarControllerRef = useRef<AvatarControllerHandle>(null);
-  const isSequenceRunning = useRef(false);
-  const isInSkyJourney = useRef(false);
-  const skyCueRef = useRef(-1);
   const handleEnter = useCallback(async () => {
     if (startingRef.current) return;
     startingRef.current = true;
@@ -638,7 +604,7 @@ export default function IslandExperience() {
   // it's telling them the scene is interactive, so it should persist for
   // exactly as long as they haven't worked that out. This replaces a fixed 8s
   // auto-dismiss, which could time out while someone was still reading it.
-  // (Real interactions -- a hotspot, the Poke Ball, the Gear -- also set this,
+  // (Real interactions -- a hotspot, the Gear -- also set this,
   // elsewhere.)
   useEffect(() => {
     if (!started) return;
@@ -656,7 +622,7 @@ export default function IslandExperience() {
   // a portal on arrival, and how to leave one from inside. At most one on
   // screen at a time, each at most once per load.
   //
-  // It used to nudge toward the guitar, the clouds and the Poke Ball too.
+  // It used to nudge toward the guitar and the clouds too.
   // Those are the avatar's to say now -- the same hook still owns the queue
   // he says them from, because both halves key off the same discovery state;
   // see its own header. It infers what's already been found from atoms that
@@ -678,26 +644,10 @@ export default function IslandExperience() {
     return () => clearTimeout(timer);
   }, [revealStage]);
 
-  // THE SKY JOURNEY NO LONGER CAPTURES THE WHEEL.
-  //
-  // There used to be a hundred lines here: a wheel handler that called
-  // preventDefault and pushed the delta into a hand-written integrator, plus
-  // a touch handler synthesising deltas from clientY because "there's no
-  // wheel event on a touchscreen at all". Both are gone. The journey is a
-  // real document now -- see the spacer at the bottom of this file and
-  // useSkyLenis -- so the browser does the scrolling, which means the
-  // trackpad, the scrollbar, the keyboard and the mobile toolbar's own
-  // retraction all behave without anything here knowing about them.
-  //
-  // Two bugs went with it. The capture also swallowed the site menu's own
-  // overflow scroll whenever the menu was opened mid-journey, because the
-  // handler ran on window and did not check. And the touch path integrated
-  // its own momentum, so a swipe on a phone coasted differently from a
-  // trackpad flick on a desktop.
-  //
-  // What is left is the non-journey case, which still has to suppress the
-  // trackpad's elastic rubber-band when there is genuinely nothing to
-  // scroll.
+  // NOTHING CAPTURES THE WHEEL. The touch journey is a real document (see
+  // the spacer at the bottom of this file), so the browser does the
+  // scrolling. All that is left is suppressing the trackpad's elastic
+  // rubber-band when there is genuinely nothing to scroll.
   useEffect(() => {
     const handleWheel = (event: WheelEvent) => {
       // preventDefault ONLY when there is nothing to scroll.
@@ -797,9 +747,13 @@ export default function IslandExperience() {
   // are down and there is nothing to see.
   // A mouse's circle comes in with the scene; a finger's waits for the
   // reveal, as the handle it is held by needs somewhere clear to start.
-  const visionHere =
-    started && revealStage >= (isCoarsePointer ? 3 : 0) && !atContact && !openPortal && !atlasOpen && !lensOpen &&
-    !skySequenceValue && !xrArmedValue && (opticsPhaseValue === "idle" || opticsPhaseValue === "companion");
+  // `visionPlace` is all of it but the menu, which turns it off while open
+  // and offers it as an item: so the item shows where closing the menu would
+  // give it a place.
+  const visionPlace =
+    started && revealStage >= (isCoarsePointer ? 3 : 0) && !atContact && !openPortal && !lensOpen &&
+    !xrArmedValue && (opticsPhaseValue === "idle" || opticsPhaseValue === "companion");
+  const visionHere = visionPlace && !atlasOpen;
   useEffect(() => {
     setVisionAllowed(visionHere);
     return () => setVisionAllowed(false);
@@ -825,8 +779,7 @@ export default function IslandExperience() {
   // the material blend stays at 1 -- and beginHotspotTransition could flip the
   // open portal's own `interactive` prop off underneath it.
   const scrollNavActive = () =>
-    isCoarsePointer && started && !isInSkyJourney.current && !isSequenceRunning.current
-    && !isJumping.current && !openPortalRef.current;
+    isCoarsePointer && started && !isJumping.current && !openPortalRef.current;
 
   // --- jumping: a direct flight to a destination ---------------------------
   //
@@ -1017,133 +970,28 @@ export default function IslandExperience() {
     return () => window.removeEventListener("scroll", onScroll);
   }, [isCoarsePointer, started]);
 
-  // THE JOURNEY'S OWN CLOCK.
-  //
-  // Lenis advances the scroll from gsap's ticker (see useSkyLenis); this
-  // reads the result once a frame and hands it on. It used to own the
-  // integrator too -- a coast, a magnet and a settle, all removed with the
-  // wheel capture above.
-  //
-  // Still a frame loop rather than a scroll listener, because the scroll
-  // keeps easing after the input stops: a `scroll` event fires on input, not
-  // on every frame of the coast, and the scene has to follow the coast.
+  // THE PAGE HOLDS STILL INSIDE A PORTAL. On touch the document is the
+  // journey, and nothing reads its scroll while a portal is open
+  // (scrollNavActive), so a swipe there used to slide the page along unseen:
+  // 4200px became 4500 with nothing moving on screen. That swipe is one the
+  // projects sheet should have had -- a fixed scroller over a scrollable page
+  // is exactly where a phone hands the gesture to the page instead -- and on
+  // the way out the journey picked up from wherever the page had drifted to
+  // rather than from the portal. So the root stops scrolling for as long as
+  // a portal is open, and is put back exactly where it was.
   useEffect(() => {
-    if (!isInSkyJourneyValue) return;
-    let raf = 0;
-    const tick = () => {
-      raf = requestAnimationFrame(tick);
-      // THE DAMPED VALUE, not the target. `skyScroll.target` is where the
-      // scroll has been taken; `display` is where it has actually eased to,
-      // and the scene is drawn at the latter. Driving the controllers from
-      // the target would put them a coast ahead of everything that reads
-      // `display` -- measured once as a block showing on the left while the
-      // corridor had already switched to keeping the right clear.
-      // READ, NOT PUSHED. The camera, the avatar, the corridor, the text and
-      // the cards all read `skyScroll.display` for themselves inside r3f's
-      // own loop, so this rAF no longer hands the number to anyone -- it
-      // only derives React state from it. Pushing it here made this loop a
-      // second clock, and whichever of the two ran first decided whether the
-      // camera and the subject agreed on where they were that frame.
-      const shown = skyScroll.display;
-      // The "voyager" unlock stood here. It is parked with the achievement
-      // itself -- see config/achievements.ts -- because this whole loop is
-      // gated on being in a journey that can no longer be entered.
-      // Same span rule skyTextFocus uses to lean the camera, and they have to
-      // agree or the camera leans toward a block that is not there. Below the
-      // lead there is no block at all: the sky is deliberately wordless for
-      // the first stretch, so you land and look before it starts talking.
-      let nextCue = shown < SKY_TEXT_LEAD ? -1 : 0;
-      for (let i = SKY_TEXT_CUES.length - 1; i >= 0; i--) {
-        if (shown >= SKY_TEXT_CUES[i].threshold) {
-          nextCue = i;
-          break;
-        }
-      }
-      if (nextCue !== skyCueRef.current) {
-        skyCueRef.current = nextCue;
-        setSkyCueIndex(nextCue);
+    if (!isCoarsePointer || !openPortal) return;
+    const root = document.documentElement;
+    const at = window.scrollY;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = "";
+      if (Math.abs(window.scrollY - at) > 1) {
+        suppressScrollUntil.current = performance.now() + 250;
+        window.scrollTo(0, at);
       }
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-    // The exhaustive-deps suppression that stood here is gone with the thing
-    // it excused: it named `unlock`, and the "voyager" unlock was parked out
-    // of this loop with the achievement itself. The rule reports nothing now,
-    // so the directive was dead and lint said so.
-  }, [isInSkyJourneyValue]);
-
-  // PARKED. Nothing calls this.
-  //
-  // It is the sky journey's launch sequence -- materialise the dragonite,
-  // dolly in, capture the origin, lift off, climb, and hand the camera to the
-  // scroll-driven corridor. The journey is deferred (see the note at the top
-  // of config/skyJourney.ts) and the Pokeball that rang this doorbell is
-  // scenery now, so this has no caller.
-  //
-  // Kept verbatim rather than deleted: it is the only place the eight-step
-  // hand-off between LoadingScreen, CameraController, AvatarController and
-  // the sky atoms is written down in the right order, and re-deriving that
-  // from the pieces is how the hand-off bugs got made the first time.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const handleUpClick = async () => {
-    setHasInteracted(true);
-    if (isSequenceRunning.current) return;
-    isSequenceRunning.current = true;
-    try {
-      setMusicEnabled(false);
-      // The stamp and the rest of the island's chrome leave NOW, not when the
-      // camera finally arrives seven seconds later.
-      setSkySequenceStarted(true);
-      // The Atlas has no sky gating of its own, so if it happened to be open it
-      // would sit over the entire sequence. Everything else in the chrome
-      // fades on the atom above; this one has to be told.
-      setAtlasOpen(false);
-      await avatarControllerRef.current?.materializeDragonite();
-      await cameraControllerRef.current?.zoomIn();
-      // Anchor the sky to where the avatar actually stands before anything
-      // climbs. The camera's flyUp target is derived from the avatar's sky
-      // pose, so this has to happen first -- otherwise the sequence assumes
-      // AVATAR_BASE_POSITION and the avatar teleports away from the camera on
-      // the first sky frame, halving its size between two frames.
-      avatarControllerRef.current?.captureSkyOrigin();
-      // The Dragonite leaves the ground FIRST. The camera used to start its
-      // climb on the same frame the sequence began, pulling away from a
-      // character still standing on the sand.
-      await avatarControllerRef.current?.liftOff();
-      // THE CAMERA GOES UP ALONE, AND ARRIVES FIRST.
-      //
-      // These used to run together for five seconds, so the whole ascent was
-      // spent looking at a character parked in the middle of the frame. Now
-      // the camera climbs by itself, settles on the paper sky, and only then
-      // does the cardboard cutout rise into the shot from under the bottom
-      // edge. The sky is handed to the camera the moment it lands -- it can
-      // frame where the subject WILL be, because cameraSkyPose derives from
-      // the same avatarSkyPose(0) the rise targets.
-      await cameraControllerRef.current?.flyUp();
-      cameraControllerRef.current?.beginSkyJourney();
-      isInSkyJourney.current = true;
-      setInSkyJourneyAtom(true);
-      // NO BLOCK YET, and that is deliberate -- see SKY_TEXT_LEAD. The reader
-      // gets a page of scroll in the paper sky before it starts talking; the
-      // wheel handler puts the first one up when the axis reaches the lead.
-      skyCueRef.current = -1;
-      setSkyCueIndex(-1);
-      await avatarControllerRef.current?.riseIntoSky();
-      // After its own rise, not the camera's: until this the entry tween owns
-      // the avatar's position and the sky driver would fight it for it.
-      avatarControllerRef.current?.beginSkyJourney();
-    } finally {
-      isSequenceRunning.current = false;
-    }
-  };
-
-
-  // The dive lived here: scuba swap, swim to the island edge, dive with the
-  // camera, wash, sessionStorage handshake, route to /portfolio. It is gone
-  // because /portfolio already has an entrance -- the Models portal's
-  // destination is that page. Two doors to one room, and this was the door you
-  // had to find a prop on a beach to open. The wash and DIVE_ARRIVAL_KEY went
-  // with it; nothing arrives at /portfolio mid-animation any more.
+  }, [isCoarsePointer, openPortal]);
 
   /** Fly back to the establishing shot from wherever on the island you are --
    *  the same route, sound and portal-close as any other trip, because it is
@@ -1152,7 +1000,6 @@ export default function IslandExperience() {
   const travelHome = () => handleJump("home");
 
   const handleGoHome = async () => {
-    if (isSequenceRunning.current) return;
     // Inside a portal, home means "get me out of this portal" -- back to the
     // viewpoint it is seen from, a step you can see yourself take. It does NOT
     // mean fly to the establishing shot: that throws away where you were, and
@@ -1172,54 +1019,7 @@ export default function IslandExperience() {
       exitPortal();
       return;
     }
-    // Two different trips home. Out of the sky journey it is a whole sequence
-    // -- the avatar has to come down and change back. On the island it is just
-    // a flight, and before this it was nothing at all.
-    if (!isInSkyJourney.current) {
-      await travelHome();
-      return;
-    }
-    isSequenceRunning.current = true;
-    // try/finally for the same reason as handleJump: isSequenceRunning also
-    // gates scrollNavActive(), so a throw in the middle of this sequence would
-    // leave scroll navigation dead with no way back short of a reload.
-    try {
-      isInSkyJourney.current = false;
-      setInSkyJourneyAtom(false);
-      setSkySequenceStarted(false);
-      // Before the flight below, so the sky driver stops writing the camera
-      // and flyTo owns the descent outright.
-      cameraControllerRef.current?.endSkyJourney();
-      skyCueRef.current = -1;
-      setSkyCueIndex(-1);
-      beginHotspotTransition("home");
-      // A second way out of a hotspot that doesn't go through flyToHotspot, so
-      // it has to close an open portal itself.
-      closePortal();
-      await Promise.all([
-        cameraControllerRef.current?.flyTo(HOME_VIEWPOINT_POSITION, HOME_VIEWPOINT_ROTATION),
-        avatarControllerRef.current?.returnHome(),
-      ]);
-      await avatarControllerRef.current?.spinAndTransform("base");
-      resetSkyScroll();
-      // Shut the ball. It has no self-closing path: the open clip is parked
-      // paused at half its duration, so without this the lid stayed open and
-      // `click` stayed true -- and the next click merely toggled the beam off
-      // without firing onRelease, which is why it took two clicks to come back
-      // up here.
-      pokeballRef.current?.close();
-      setMotion(false);
-      // Put the scroll navigation back at the top with the camera, or the next
-      // swipe would be read against a scroll position left over from before the
-      // sky journey and jump somewhere unrelated along the path.
-      if (isCoarsePointer) {
-        suppressScrollUntil.current = performance.now() + 250;
-        window.scrollTo(0, 0);
-        cameraControllerRef.current?.endJourney();
-      }
-    } finally {
-      isSequenceRunning.current = false;
-    }
+    await travelHome();
   };
 
   // Escape leaves a portal, from anywhere.
@@ -1287,7 +1087,9 @@ export default function IslandExperience() {
   /** The name belongs to Home. Leaving hides it on the click; coming back
    *  shows it on arrival. */
   const nameHidden =
-    revealStage < 1 || !!openPortal || skySequenceValue || !cameraHome || hotspotNav.current !== "home" || atlasOpen;
+    revealStage < 1 || !!openPortal || !cameraHome || hotspotNav.current !== "home" || atlasOpen;
+  /** The scroll hint sits over the name, so it is up only where the name is. */
+  const scrollHintReady = sceneReady && started && revealStage >= 3 && !nameHidden && !jumping;
 
   return (
     <NavigationProvider>
@@ -1322,13 +1124,6 @@ export default function IslandExperience() {
             way of a screen reader and the cursor while it is invisible. */}
         <div
           aria-hidden={nameHidden}
-          // Gone from the CLICK, not from the arrival.
-          //
-          // This was gated on `inSkyJourney`, which only turns true once the
-          // camera has finished climbing -- so the stamp sat over the zoom and
-          // the whole five-second rise, roughly seven seconds of a sequence it
-          // has no business being in. `skySequenceStarted` flips on the Poke
-          // Ball click, which is the moment the island stops being the subject.
           className={`pointer-events-none absolute z-10 transition-opacity duration-300 ${nameHidden ? "opacity-0" : "opacity-100"}`}
           style={
             isShortViewport
@@ -1343,25 +1138,13 @@ export default function IslandExperience() {
           }
         >
           {revealStage >= 1 && <VisionName hidden={nameHidden} stamped={nameStamped} short={isShortViewport} />}
+          {/* Touch moves by scrolling (see the spacer at the bottom of this
+              file); this says so, once, centred over the name. On a landscape
+              phone the name is up top, so it goes to the foot instead. */}
+          {isCoarsePointer && (
+            <ScrollHint ready={scrollHintReady} dismissed={opticsPhaseValue !== "idle"} place={isShortViewport ? "foot" : "above-name"} />
+          )}
         </div>
-        {/* The sky journey's text, back in the DOM and visible again.
-            
-            It was moved into the scene as paper cards on strings, because a
-            full-width DOM caption was being painted straight across the
-            Dragonite. The cards fixed that and brought their own problem: a
-            sign hanging in the sky, three or four words wide, which is not
-            what the reference does at all. This is the third answer -- real
-            type, in the half of the frame the camera has leaned away from, so
-            nothing has to be painted over anything. See SkyCaption.
-            
-            It is its own live region, so the sr-only duplicate that shadowed
-            the 3D text is gone with the cards. */}
-        {skyCueIndex >= 0 && <SkyCaption index={skyCueIndex} />}
-        {/* Mounted for the whole sequence, not gated on the cue: it places and
-            reveals itself from the journey's own state each frame, and
-            mounting it late would mean its first frame landed before it had
-            a box to sit against. See SkyContact. */}
-        {skySequenceValue && <SkyContact />}
         <div
           className={`flex flex-row items-center gap-2 absolute z-10 transition-opacity duration-300 ${(sceneReady && revealStage < 2) || atlasOpen ? "invisible opacity-0" : "visible opacity-100"}`}
           style={{ top: "calc(1.25rem + var(--safe-top))", right: "calc(1.25rem + var(--safe-right))" }}
@@ -1377,69 +1160,31 @@ export default function IslandExperience() {
               the previous visit while this remounts with the loading screen
               up. See the note on the early return in AmbientBeds. */}
           <AmbientBeds currentPhase={currentPhase} started={started} />
-          <VisionButton />
+          <VisionKeys />
           <VisionPinch />
           <SiteMenu open={atlasOpen} onOpen={() => setAtlasOpen(true)} />
-          {/* Wrapped rather than gating the row: this div also holds
-              SoundToggle, and hiding the row would take the mute button with
-              it. The cube is the time-of-day control -- there is no day cycle
-              in the paper sky, so it has nothing to say up there. Leaves on the
-              Poke Ball click, with the name stamp. */}
-          {/* UNMOUNTED, not faded. Faded out it still occupied its slot in this
-              flex row, so the sound toggle stayed put and left a cube-shaped
-              hole against the right edge. */}
-          {!skySequenceValue && (
-            <PhaseCube from={dayFrom} phase={day} transitionSeconds={transitionSeconds} onAdvance={skipAhead} />
-          )}
+          <PhaseCube from={dayFrom} phase={day} transitionSeconds={transitionSeconds} onAdvance={skipAhead} />
           {/* NO VR BUTTON HERE ANY MORE. The way into VR is the headset
               standing in the Models portal -- a 3D object you walk up to,
               not a control in a corner. Its session logic lives on in
               helpers/useEnterXr.ts. */}
         </div>
-        {/* Touch navigates by scrolling through the scene (see the scroll
-            state machine above and the spacer at the bottom of this file).
-            The rail is the only chrome that navigation gets: it says which of
-            the four destinations you are at and lets you jump, and it clears
-            itself about a second after you stop scrolling.
-
-            Touch only. Desktop already has four labelled ring markers in the
-            world answering the same question, and a rail there would be a
-            second answer permanently over the scene.
-
-            Hidden while a portal is open, alongside the name stamp: the rail
-            navigates the journey, and inside a portal the journey is not what
-            the screen is for. The way out is the home button, which stays. */}
-        {isCoarsePointer ? (
-          <JourneyRail
-            labels={HOTSPOT_LABELS}
-            visible={sceneReady && started && !isInSkyJourneyValue && !openPortal}
-            horizontal={isShortViewport}
-            // Parked at a portal, and not already on the way somewhere else.
-            // This now says only where you ARE -- whether a tap travels is
-            // canTravel below, which is true nearly everywhere.
-            parkedAt={jumping || !PORTAL_STOP_IDS.has(hotspotNav.current) ? null : asJourneyStop(hotspotNav.current)}
-            canTravel={!jumping}
-            onJump={handleJump}
-          />
-        ) : (
-          /* The same rail, as the keyboard's way into a scene that is otherwise
+        {/* Touch navigates by scrolling through the scene and gets no rail:
+            ScrollHint, beside the name above, says so once. Desktop has four
+            labelled ring markers in the world, and the rail below only as the
+            keyboard's way in. */}
+        {!isCoarsePointer && (
+          /* The rail, as the keyboard's way into a scene that is otherwise
              pure 3D picking. Hidden until focus enters it (see .keyboard-rail
-             in globals.css), so a mouse user still sees only the ring markers
-             and the "second answer on screen" objection above still holds.
+             in globals.css), so a mouse user still sees only the ring markers.
 
-             `parkedAt` differs from the touch version on purpose. There it
-             means "in a portal's hold band", because the rail tracks a
-             continuous scroll and jumping only makes sense once you have
-             stopped. On desktop the camera is always AT a discrete stop, Home
-             included -- so the current stop is simply where you are, and
-             gating it on PORTAL_STOP_IDS would leave a keyboard user at Home
-             facing four disabled buttons and no way to move. */
+             On desktop the camera is always AT a discrete stop, Home
+             included -- so the current stop is simply where you are. */
           <div className="keyboard-rail">
             <JourneyRail
               labels={HOTSPOT_LABELS}
-              visible={sceneReady && started && !isInSkyJourneyValue && !openPortal}
-              horizontal={false}
-              // NOT gated on `jumping`, unlike the touch rail above.
+              visible={sceneReady && started && !openPortal}
+              // NOT gated on `jumping`.
               //
               // Disabling every stop mid-flight drops keyboard focus: a focused
               // button that becomes disabled hands focus back to <body>, so
@@ -1493,14 +1238,13 @@ export default function IslandExperience() {
             enabled={!xrArmedValue && !portalFills}
             level={qualityLevel}
             isCoarsePointer={isCoarsePointer}
-            inSky={isInSkyJourneyValue}
           />
           <color attach="background" args={["#0a0a0a"]} />
           {islandMounted && <Suspense fallback={null}>
             <Environment from={dayFrom} target={day} transitionSeconds={transitionSeconds} />
             <group>
-              <Scene pokeballRef={pokeballRef} showSeagulls={currentPhase !== "night"} />
-              <AvatarController ref={avatarControllerRef} />
+              <Scene showSeagulls={currentPhase !== "night"} />
+              <AvatarController />
               <HomeWatch position={HOME_VIEWPOINT_POSITION} onChange={setCameraHome} />
               {/* <ContactShadows> removed. Its plane sat at y = -10, but the
                   water surface resolves to about y = -3.44 -- so it was 6.6
@@ -1584,7 +1328,7 @@ export default function IslandExperience() {
                 other and both read the same clock. */}
             <OpticsCamera
               controller={cameraControllerRef}
-              blocked={Boolean(openPortal) || skySequenceValue || xrArmedValue}
+              blocked={Boolean(openPortal) || xrArmedValue}
             />
             {/* Inside the Canvas on purpose -- it owns every wouter call, and
                 wouter reads `location` at render, which would break this
@@ -1634,8 +1378,6 @@ export default function IslandExperience() {
                 desktop-only gate as CursorDriver -- it reads the same
                 pointerState, which SceneCursor only populates where there is a
                 hovering pointer to read. */}
-            {/* Not during the sky journey: the cursor parallax swings the view a few
-                degrees, and up there the sky driver owns the camera outright. */}
             {/* Stays mounted through the journey. It eases its own amplitude to zero
               when the journey starts -- unmounting it instead dropped up to 4
               degrees of yaw in one frame, onto the frame that already carried
@@ -1651,7 +1393,7 @@ export default function IslandExperience() {
 
                 Its sibling used to be MinimapRenderer, which photographed the
                 island into a 512-square texture. The map renders itself now. */}
-            {(!isCoarsePointer || atlasOpen) && !skySequenceValue && <MinimapMarker />}
+            {(!isCoarsePointer || atlasOpen) && <MinimapMarker />}
             <SceneWarmup onReady={onWarm} />
           </Suspense>}
           {/* Outside the island's Suspense on purpose: the transition has to
@@ -1668,9 +1410,7 @@ export default function IslandExperience() {
             am I" and gets the Atlas only from the menu button, so there is no
             corner map there.
 
-            The corner map hides with the rest of the chrome inside a portal,
-            and during the sky journey, where the camera is 100 units above the
-            map and has nothing on it to point at. */}
+            The corner map hides with the rest of the chrome inside a portal. */}
         {/* ONE ELEMENT, NOT TWO. The corner widget and the expanded map are
             the same map, scaled -- so the open really is the small one growing
             rather than a second one appearing where the first had been.
@@ -1682,7 +1422,7 @@ export default function IslandExperience() {
             tween was 90% done. See MinimapStage.tsx. */}
         <MinimapStage
           open={atlasOpen}
-          visible={sceneReady && started && !skySequenceValue && !openPortal}
+          visible={sceneReady && started && !openPortal}
           corner={!isCoarsePointer}
           labels={HOTSPOT_LABELS}
           currentStop={hotspotNav.current}
@@ -1694,6 +1434,10 @@ export default function IslandExperience() {
           onClose={closeAtlas}
           phase={day}
           soundToggle={<SoundToggle currentPhase={currentPhase} bare />}
+          onMachineView={visionPlace ? () => {
+            requestVisionFlood();
+            setAtlasOpen(false);
+          } : undefined}
         />
         {/* No exit control of its own: the home button in the corner is the
             single way out of a portal.
@@ -1797,7 +1541,7 @@ export default function IslandExperience() {
           Touch only. On desktop the wheel handler still preventDefaults (it
           guards a real trackpad rubber-band), so a taller document would only
           add a scrollbar that could never move. */}
-      {isCoarsePointer && !isInSkyJourneyValue && (
+      {isCoarsePointer && (
         <div
           aria-hidden="true"
           className="pointer-events-none w-full"
@@ -1805,35 +1549,6 @@ export default function IslandExperience() {
         />
       )}
 
-      {/* AND THE SKY JOURNEY'S OWN, on the same principle.
-
-          The stage above is fixed and contributes nothing to flow, so a
-          spacer IS the document -- which is what gives the paper world a
-          real scrollbar, real keyboard paging, real touch and a mobile
-          toolbar that retracts. The journey used to capture the wheel and
-          integrate the delta itself, and had none of those.
-
-          Every pointer type, not just coarse: this replaces the capture
-          rather than supplementing it, and a desktop reader needs the axis
-          as much as a phone does. The two spacers are mutually exclusive --
-          the island's navigation is switched off for the duration of the
-          journey (scrollNavActive) and this one is not mounted outside it,
-          so the document only ever has one axis on it. */}
-      {isInSkyJourneyValue && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none w-full"
-          // svh, NOT dvh. `dvh` tracks the DYNAMIC viewport, so when a
-          // phone's URL bar retracts the spacer shrinks by about ten per cent
-          // while the scroll position holds -- and the journey's offset,
-          // which is a fraction of the document, jumps forward by over a
-          // thousand units mid-scroll. `svh` is the SMALL viewport height and
-          // does not move, so the document stays put and only `limit` shifts
-          // by the toolbar's height out of some twenty-one thousand pixels.
-          // useSkyLenis re-anchors across whatever is left.
-          style={{ height: `${(SKY_SCROLL_SCREENS + 1) * 100}svh` }}
-        />
-      )}
     </NavigationProvider>
   );
 }

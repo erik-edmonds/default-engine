@@ -4,10 +4,10 @@ import { useEffect, useState } from "react"
 import { useAtomValue, useSetAtom } from "jotai"
 import { Howl } from "howler"
 import { wireAudioFailures } from "@/helpers/sfx"
-import { inSkyJourney, sfxBlocked, sfxEnabled } from "@/helpers/StateProvider"
+import { sfxBlocked, sfxEnabled } from "@/helpers/StateProvider"
 import type { TimeOfDay } from "@/components/canvas/environmentPresets"
 
-/** THE THREE AMBIENT BEDS, AND NOTHING ELSE.
+/** THE AMBIENT BEDS, AND NOTHING ELSE.
  *
  *  These used to live inside SoundToggle, which is the button that switches
  *  them. That was fine for as long as the button was mounted in one place.
@@ -16,9 +16,9 @@ import type { TimeOfDay } from "@/components/canvas/environmentPresets"
  *  is shut, and inside the settings panel while it is open -- two different
  *  parents, which to React is an unmount and a fresh mount, not a move. So
  *  opening the settings tab ran SoundToggle's unmount cleanup, which is
- *  `waves.unload(); tides.unload(); clouds.unload()`, and the sound went off
+ *  `waves.unload(); tides.unload()`, and the sound went off
  *  on its own before anyone touched the switch. It did not reliably come
- *  back either: three html5 Howls torn down and three more created in the
+ *  back either: html5 Howls torn down and three more created in the
  *  same commit is exactly the race that leaves a Howl "stuck in 'loading'
  *  forever waiting for a free slot" that RainController.tsx documents.
  *
@@ -35,10 +35,6 @@ import type { TimeOfDay } from "@/components/canvas/environmentPresets"
 // comparable as raw gains.
 const AMBIENT_VOLUME = 0.35
 const NIGHT_AMBIENT_VOLUME = 0.05
-/** The paper world's own bed. Under the island's, because up there the only
- *  thing in earshot is air -- it should read as the island's sound having
- *  dropped away rather than as a second track arriving over it. */
-const SKY_AMBIENT_VOLUME = 0.22
 // Long enough to read as the tide coming in rather than a track change. The
 // visual transition into night is far longer (AUTO_TRANSITION_SECONDS), so
 // there's no risk of the audio outlasting the phase it belongs to.
@@ -76,24 +72,10 @@ export function AmbientBeds({ currentPhase, started }: { currentPhase: TimeOfDay
     html5: true,
   }), "tides", { retry: false }))
 
-  // The paper world's bed. Silent until the journey arrives, like tides.
-  const [clouds] = useState(() => wireAudioFailures(new Howl({
-    src: ["/sound/clouds.mp3"],
-    volume: 0,
-    loop: true,
-    preload: false,
-    html5: true,
-  }), "clouds", { retry: false }))
-
   // currentPhase (useTimeOfDayCycle) only flips once a transition has fully
   // landed, so this goes true at the exact moment night arrives on screen --
   // which is where the crossfade should start.
   const isNight = currentPhase === "night"
-  // `inSkyJourney` flips when the camera ARRIVES at the top of the climb,
-  // not when the Poke Ball is clicked -- "after arriving in the sky". The
-  // whole five-second ascent therefore still has the island underneath it,
-  // and the beds change over as the paper world takes the screen.
-  const inSky = useAtomValue(inSkyJourney)
 
   useEffect(() => {
     // `!started` SHARES THE EARLY RETURN WITH `!enabled`, rather than getting
@@ -126,24 +108,16 @@ export function AmbientBeds({ currentPhase, started }: { currentPhase: TimeOfDay
       // which Chrome reports as `net::ERR_ABORTED /sound/tides.mp3` in the
       // console. Nothing is actually broken by it, but it's noise, and
       // there's no reason to pause a track that never began.
-      // ALL THREE BEDS, and forgetting the third is the bug behind "when I
-      // turn the sound button off, the music doesn't turn off". The sky's
-      // bed was added to the fade logic below but not to this early return,
-      // so switching sound off while up in the paper world left clouds.mp3
-      // playing with nothing able to stop it -- every later pass through
-      // this effect hits the same early return and never reaches the fades.
-      for (const bed of [waves, tides, clouds]) if (bed.playing()) bed.pause()
+      // EVERY BED. A bed added to the fade logic below but not to this early
+      // return is the bug behind "when I turn the sound button off, the music
+      // doesn't turn off": every later pass hits this return and never
+      // reaches the fades.
+      for (const bed of [waves, tides]) if (bed.playing()) bed.pause()
       return
     }
 
-    // THREE BEDS, ONE RULE. The sky wins over the time of day: up there the
-    // island's water is not in earshot whatever hour it is down below.
-    const incoming = inSky ? clouds : isNight ? tides : waves
-    const incomingVolume = inSky
-      ? SKY_AMBIENT_VOLUME
-      : isNight
-        ? NIGHT_AMBIENT_VOLUME
-        : AMBIENT_VOLUME
+    const incoming = isNight ? tides : waves
+    const incomingVolume = isNight ? NIGHT_AMBIENT_VOLUME : AMBIENT_VOLUME
 
     const stops: ReturnType<typeof setTimeout>[] = []
 
@@ -154,10 +128,8 @@ export function AmbientBeds({ currentPhase, started }: { currentPhase: TimeOfDay
 
     // ...AND THEN MAKE SURE IT ACTUALLY GOT THERE.
     //
-    // "On return to the earth, the island ambient noise doesn't start up
-    // again, it's just silence." Measured across a round trip, reading
-    // Howler's own state: on the island tides.mp3 playing at 0.05 and rising,
-    // in the sky clouds.mp3 at 0.18, and back home waves.mp3 reporting
+    // "The island ambient noise doesn't start up again, it's just silence."
+    // Measured, reading Howler's own state: waves.mp3 resumed, reporting
     // `playing: true` at volume `0`. The bed resumes and the ramp never
     // happens, which is silence that looks like it is working.
     //
@@ -181,7 +153,7 @@ export function AmbientBeds({ currentPhase, started }: { currentPhase: TimeOfDay
 
     // Only fade an outgoing track if it's actually audible -- fading a
     // stopped Howl from 0 to 0 is a no-op that still schedules a timer.
-    for (const outgoing of [waves, tides, clouds]) {
+    for (const outgoing of [waves, tides]) {
       if (outgoing === incoming || !outgoing.playing()) continue
       outgoing.fade(outgoing.volume(), 0, CROSSFADE_MS)
       // Pause once silent rather than leaving a second stream decoding
@@ -193,7 +165,7 @@ export function AmbientBeds({ currentPhase, started }: { currentPhase: TimeOfDay
     return () => {
       for (const t of stops) clearTimeout(t)
     }
-  }, [enabled, started, isNight, inSky, waves, tides, clouds])
+  }, [enabled, started, isNight, waves, tides])
 
   // Stop AND unload on unmount.
   //
@@ -210,8 +182,7 @@ export function AmbientBeds({ currentPhase, started }: { currentPhase: TimeOfDay
   useEffect(() => () => {
     waves.unload()
     tides.unload()
-    clouds.unload()
-  }, [waves, tides, clouds])
+  }, [waves, tides])
 
   // A refused play() was silent in every sense: no handler, no log, and a UI
   // that went on animating as though sound were playing. Both tracks retry on

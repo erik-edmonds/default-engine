@@ -135,7 +135,7 @@ export function useTimeOfDayCycle(initialPhase: TimeOfDay) {
     // (each bounce re-triggering and silently resetting an already-ticking
     // countdown back to full length) but, more fundamentally, ties the
     // sky's very first movement to ALL of the page's assets finishing
-    // (avatar, dragonite, shark, props -- far more than the sky/sun/moon
+    // (avatar, props, models -- far more than the sky/sun/moon
     // system actually needs), which on a slow load is exactly the "doesn't
     // start for a full minute" symptom this is meant to fix. The `from`
     // field on TimeOfDayTransition is what makes this safe to fire

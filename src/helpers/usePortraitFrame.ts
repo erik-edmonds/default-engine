@@ -4,11 +4,11 @@ import { useCallback, useSyncExternalStore } from "react"
 
 /** The same threshold the 3D scene lays itself out against.
  *
- *  helpers/skyFrame.ts owns PORTRAIT_ASPECT (0.9) and the argument for it:
+ *  helpers/cameraFrame.ts owns PORTRAIT_ASPECT (0.9) and the argument for it:
  *  what decides whether two things fit side by side is the SHAPE of the
  *  frame, not how many pixels it has. This is that number as a media query,
  *  for the handful of DOM and scene-graph decisions that have to agree with
- *  the sky's layout -- 9/10 is 0.9.
+ *  the camera's portrait frame -- 9/10 is 0.9.
  *
  *  Deliberately not reusing useShortViewport: that one is height-only and
  *  exists to catch a phone held SIDEWAYS, which is the opposite case. A

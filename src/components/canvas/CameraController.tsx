@@ -3,60 +3,18 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react"
 import * as THREE from "three"
 import { useFrame, useThree } from "@react-three/fiber"
-import { useAtomValue, useSetAtom } from "jotai"
+import { useSetAtom } from "jotai"
 import gsap from "gsap"
-import { resetSkyScroll, skyScroll } from "@/helpers/skyScroll"
-import { CAMERA_LOOK_ABOVE, setFlightBaseHeading } from "@/config/flightFrame"
-import { ISLAND_FOV_Y, ISLAND_FOV_Y_PORTRAIT, SKY_FOV_Y, skyAltitudeShare } from "@/config/paperSky"
-import { publishSkyFrame, skyFrame } from "@/helpers/skyFrame"
+import { ISLAND_FOV_Y, ISLAND_FOV_Y_PORTRAIT } from "@/config/camera"
+import { cameraFrame, publishCameraFrame } from "@/helpers/cameraFrame"
 
 import { prefersReducedMotion, tweenDuration } from "@/helpers/motion"
-import { cameraFlying, skySequenceStarted } from "@/helpers/StateProvider"
+import { cameraFlying } from "@/helpers/StateProvider"
 import { cameraBase, initCameraBase, setCameraBase, setCameraBaseFromEuler } from "@/helpers/cameraBase"
 import { xrActive } from "@/helpers/xr"
 import { ISLAND_CAMERA_POSITION, ISLAND_CAMERA_ROTATION } from "@/config/positions"
 import { journeyPose, trapezoid, type Route } from "@/config/journey"
-import {
-  AVATAR_BASE_POSITION,
-  avatarSkyPose,
-  cameraSkyPose,
-  resetSkyEntryStop,
-  setSkyEntryStop,
-  smoothstep,
-} from "@/config/skyJourney"
-
 gsap.ticker.lagSmoothing(0)
-/** Where zoomIn aims, DERIVED from the one statement of where the avatar is.
- *
- *  This was a fourth independent hardcode -- `(-1.3, -0.65, 1)` -- and its y
- *  disagreed with config/skyJourney.ts by 0.65. That disagreement was not
- *  cosmetic: the sky driver aims at `AVATAR_BASE_POSITION[1] + LOOK_ABOVE`, so
- *  the climb ended aiming 0.65 units above where the journey was about to aim,
- *  which at the 5.70-unit entry distance is atan(0.65 / 5.70) = 6.50 degrees of
- *  pitch that the hand-over then had to absorb. Deriving it means there is
- *  nothing to absorb. */
-const AVATAR_POSITION = new THREE.Vector3(
-  AVATAR_BASE_POSITION[0],
-  AVATAR_BASE_POSITION[1] + CAMERA_LOOK_ABOVE,
-  AVATAR_BASE_POSITION[2],
-)
-const ZOOM_IN_DISTANCE = 8
-/** Halved. The opening -- materialise, beam, dolly -- was the slowest part of
- *  getting into the sky and none of it is the point. */
-const ZOOM_IN_SECONDS = 2
-/** How long the camera takes to climb to the sky, alone.
- *
- *  Back to 5, which is what it was before the staggered entry was added. The
- *  stagger was achieved by making the CAMERA faster, and the note after seeing
- *  it was that the camera should not be the quick one -- so the camera keeps
- *  its original pace and the cutout is the one that lags. */
-const CLIMB_SECONDS = 6.5
-
-/** How long the camera takes to blend out of flyUp's frozen aim and into the
- *  sky path's own. Long enough that ~12 degrees reads as a settle rather than a
- *  snap; short enough that it is over before the first caption. */
-const SKY_ENTRY_BLEND_SECONDS = 0.7
-
 // The arrival dolly: how far back along its own view axis the camera starts,
 // and how much higher, before settling onto the island framing.
 const INTRO_PULLBACK = 7
@@ -105,14 +63,6 @@ const MAX_DELTA = 1 / 30
 const JOURNEY_REST_EPSILON = 0.00002
 
 export interface CameraControllerHandle {
-  zoomIn: () => Promise<void>
-  flyUp: () => Promise<void>
-  /** Follow the avatar off the island edge and down through the waterline.
-   *  Resolves once the camera is under. */
-  beginSkyJourney: () => void
-  /** Hands the camera back. Symmetric with beginSkyJourney, and with
-   *  AvatarController.returnHome, which drops the avatar's own latch. */
-  endSkyJourney: () => void
   /** `ease` is gsap's, applied to BOTH the position tween and the quaternion
    *  slerp, and defaults to the symmetric "power2.inOut" every call site used
    *  before it existed. A function is allowed -- gsap core accepts one, no
@@ -186,12 +136,6 @@ export const CameraController = forwardRef<CameraControllerHandle>((_props, ref)
   // earlier one is still running), and the first to finish must not report
   // "done" on behalf of the one still going.
   const activeFlights = useRef(0)
-  // Read for the lens, not for the path: the sky's narrower field of view comes
-  // in with ALTITUDE during the climb, which starts long before the journey
-  // flag flips.
-  const skySequenceValue = useAtomValue(skySequenceStarted)
-  const skySequenceRef = useRef(skySequenceValue)
-  useEffect(() => { skySequenceRef.current = skySequenceValue }, [skySequenceValue])
   // Held so a real flight can supersede it. Both tween camera.position, and
   // gsap's default overwrite:false would let them fight -- the hotspot rings
   // become clickable slightly before the arrival dolly has finished.
@@ -202,7 +146,7 @@ export const CameraController = forwardRef<CameraControllerHandle>((_props, ref)
     // Hand the camera to the tweens. The journey spring writes position and
     // orientation every frame, so left running it would simply overwrite the
     // flight and the camera would never leave the path. Here rather than in
-    // flyTo so zoomIn is covered by the same guarantee.
+    // flyTo so every flight is covered by the same guarantee.
     journey.current.active = false
     journey.current.v = 0
     activeFlights.current += 1
@@ -258,36 +202,16 @@ export const CameraController = forwardRef<CameraControllerHandle>((_props, ref)
   })
   const journeyScratch = useMemo(() => ({ position: new THREE.Vector3(), look: new THREE.Vector3() }), [])
 
-  // The sky journey's state. Separate from the island journey above because it
-  // is a different kind of motion: that one is a spring along an authored
-  // curve, this one damps toward a scrolled offset -- and it uses the SAME
-  // damping constant as AvatarController, deliberately. Two different smoothing
-  // constants would let the camera and the avatar slide apart while the wheel
-  // is moving, and this whole sequence is the camera holding the avatar in
-  // frame.
-  /** Scratch for the entry blend -- see the note at its use. */
-  const skyEntryTarget = useMemo(() => new THREE.Quaternion(), [])
-  const sky = useRef({
-    active: false,
-    target: 0,
-    display: 0,
-    /** 0 while handing over from flyUp's frozen aim, 1 once the sky driver
-     *  owns the rotation outright. See the slerp in the frame callback. */
-    entryBlend: 1,
-    entryQuaternion: new THREE.Quaternion(),
-  })
-  const skyScratch = useMemo(() => ({ position: new THREE.Vector3(), look: new THREE.Vector3() }), [])
-
   useFrame((_state, delta) => {
     // NOTHING HERE RUNS IN A SESSION, AND ONE RETURN COVERS ALL OF IT.
     //
-    // Everything below writes the camera: the lens blend, the sky driver's
-    // position and look, and the island journey's spring. In a session three
+    // Everything below writes the camera: the lens, and the island journey's
+    // spring. In a session three
     // writes camera.position and camera.quaternion from the headset pose
     // every frame and then builds both eye matrices from them -- so each of
     // these would be a fight that three wins, except for the lens, which it
     // does not: fov is copied into the eye cameras from the XR projection,
-    // and writing it here only poisons `skyFrame` with the headset's number
+    // and writing it here only poisons `cameraFrame` with the headset's number
     // for whatever reads it next.
     //
     // This single line is also what stands the island spring down, which
@@ -299,139 +223,18 @@ export const CameraController = forwardRef<CameraControllerHandle>((_props, ref)
     // to give up there -- see xrPriority for the three that are.
     if (xrActive.current) return
 
-    // --- the sky journey ---------------------------------------------------
-    //
-    // Runs before the island journey and returns: the two can never both own
-    // the camera, and `flying` outranks both -- a hotspot flight or the fly-up
-    // itself is a gsap tween writing camera.position, and this must not fight
-    // it.
-    // THE LENS. Narrower in the sky than on the island.
-    //
-    // OUTSIDE the `sky.active` branch, and that is the whole point.
-    //
-    // It used to sit inside it, under a comment of mine claiming that "outside
-    // the sky sequence the share is zero and this writes the island value, so
-    // there is nothing to restore on the way home". Outside the sky sequence it
-    // did not run AT ALL -- and handleGoHome drops `skySequenceStarted` and
-    // calls endSkyJourney() (which clears `active`) in one synchronous block,
-    // so no frame can ever land between them to write the island value back.
-    // The camera was left at the sky's 32-degree lens instead of the island's
-    // 50 for the rest of the session: a 1.66x magnification, which is the
-    // reported "the camera is too close, it doesn't return to the original
-    // position". The POSITION always came home correctly -- flyTo targets
-    // ISLAND_CAMERA_POSITION, the same pose intro() lands on. Only the lens
-    // stayed behind.
-    //
-    // Run every frame, and the share being zero off-sequence now genuinely does
-    // restore the island value.
+    // THE LENS, every frame: wider on a narrow frame so the beach props stay
+    // in shot (see ISLAND_FOV_Y_PORTRAIT), and the frame it adds up to
+    // published for everything that places something against the picture.
+    // The publish is unguarded on purpose: it must be true on every frame,
+    // including ones where the window changed and the fov did not.
     if (camera instanceof THREE.PerspectiveCamera) {
-      // ALTITUDE ALONE, not the sequence flag.
-      //
-      // Gating on `skySequenceStarted` made the lens snap from 32 back to 50 on
-      // the frame the home button is pressed -- while the camera is still at
-      // 159 units up and has its whole descent ahead of it. A 1.66x widening in
-      // one frame at altitude reads as the camera being flung backwards, which
-      // is the "camera just randomly jumps far out" on the way home.
-      //
-      // Height is the honest input: it is what the share meant all along, and
-      // the island's own camera never goes above 16 units against this ramp's
-      // 22-unit floor, so off-sequence it is zero on its own.
-      const share = skyAltitudeShare(camera.position.y)
-      // The island end of the ramp widens on a narrow frame so the beach
-      // props stay in shot -- see ISLAND_FOV_Y_PORTRAIT. The sky end does
-      // not: the paper world lays itself out against whatever frame it is
-      // given (helpers/skyFrame), so it needs no help from the lens.
-      const islandFov = skyFrame.portrait ? ISLAND_FOV_Y_PORTRAIT : ISLAND_FOV_Y
-      const fov = islandFov + (SKY_FOV_Y - islandFov) * share
-      // Guarded: updateProjectionMatrix is not free, and on the island this
-      // would otherwise run every frame for a value that never changes.
+      const fov = cameraFrame.portrait ? ISLAND_FOV_Y_PORTRAIT : ISLAND_FOV_Y
       if (Math.abs(camera.fov - fov) > 0.001) {
         camera.fov = fov
         camera.updateProjectionMatrix()
       }
-      // AND PUBLISH THE FRAME IT ADDS UP TO.
-      //
-      // This is the one place that knows both halves of the lens: the fov
-      // above, and the aspect r3f keeps on the camera from the canvas size.
-      // Everything in the paper sky that places something sideways used to
-      // work from a frozen DESIGN_ASPECT instead -- see helpers/skyFrame for
-      // what that cost on a phone. Unguarded on purpose: it is four
-      // multiplications and it must be true on every frame, including the
-      // ones where the fov has not changed but the window has.
-      publishSkyFrame(camera.fov, camera.aspect)
-    }
-
-    const s = sky.current
-    if (s.active) {
-      if (activeFlights.current === 0) {
-        // THE SCROLL IS NOT THIS COMPONENT'S ANY MORE.
-        //
-        // `s.display` used to be the damped follow of `s.target`, computed
-        // here and published for everything else. Lenis owns the easing now
-        // (useSkyLenis) and publishes both numbers itself, so this reads
-        // `skyScroll.display` rather than keeping a second copy.
-        //
-        // Leaving the old `publishSkyDisplay(s.display, delta)` in place
-        // while the damp that fed it was removed is what broke the first
-        // build of this: `s.display` was never assigned again, so the camera
-        // wrote a stale zero over the hook's value every frame. The scene
-        // sat at offset 0 while the scrollbar ran the length of the page.
-        s.display = skyScroll.display
-        // Where the avatar is, computed from the SAME table it reads rather
-        // than asked for: both controllers damp the same offset with the same
-        // constant, so they agree by construction, and the camera stays
-        // decoupled from the avatar's ref. The idle bob is deliberately not
-        // included -- a camera that followed it would read as seasick.
-        const pose = avatarSkyPose(s.display)
-        cameraSkyPose(
-          s.display,
-          { x: pose.x, y: pose.y, z: pose.z },
-          skyScratch.position,
-          skyScratch.look,
-        )
-        camera.position.copy(skyScratch.position)
-        camera.lookAt(skyScratch.look)
-
-        // Blend OUT of the aim flyUp left us with, instead of cutting to this
-        // one.
-        //
-        // This is the jump at the top of the climb. flyUp tweens position only
-        // and deliberately freezes rotation, so at the top the camera is still
-        // aiming where zoomIn pointed it -- and this line aims it at the sky
-        // look point instead. Measured, the two differ by about 9.9 degrees of
-        // yaw plus 6.5 of pitch: SKY_CAMERA_RISE_X drifts the camera sideways
-        // during the rise while the aim stays welded to the old point, and the
-        // old point's height was a third, independent hardcode of where the
-        // avatar is. Roughly 12 degrees, applied between two frames, which is
-        // exactly the "avatar jumps back" in the recording.
-        //
-        // POSITION needs no blend: flyUp now climbs to this exact pose, so the
-        // first sky frame writes the position the camera is already at. Only
-        // the aim is left, and only in pitch -- flyUp froze the yaw and the sky
-        // is built around that same yaw.
-        if (s.entryBlend < 1) {
-          s.entryBlend = Math.min(1, s.entryBlend + delta / SKY_ENTRY_BLEND_SECONDS)
-          const k = smoothstep(s.entryBlend)
-          // Through a scratch quaternion, because the destination IS the
-          // target. `camera.quaternion.slerpQuaternions(entry, camera.quaternion, k)`
-          // looks right and is not: three implements it as
-          // `this.copy(qa).slerp(qb, t)`, so when qb aliases `this` the first
-          // statement overwrites the target with the start and every frame
-          // slerps the entry pose to itself. Measured: the camera held the old
-          // aim for the whole blend and then cut 11.05 degrees in one frame --
-          // the same snap this was written to remove, just delayed.
-          skyEntryTarget.copy(camera.quaternion)
-          camera.quaternion.copy(s.entryQuaternion).slerp(skyEntryTarget, k)
-        }
-
-        // Published like every other rotation writer, or CameraLook composes
-        // its cursor offset onto a stale aim.
-        setCameraBase(camera.quaternion)
-        syncOrbitTarget(camera.rotation)
-        // Nothing published from here. useSkyLenis is the single writer of
-        // both `display` and `speed`; two writers is what the bug above was.
-      }
-      return
+      publishCameraFrame(camera.fov, camera.aspect)
     }
 
     // --- the island journey ------------------------------------------------
@@ -502,179 +305,6 @@ export const CameraController = forwardRef<CameraControllerHandle>((_props, ref)
     endJourney: () => {
       journey.current.active = false
       journey.current.v = 0
-      // The sky latch too. handleGoHome calls this on the way back from the
-      // sky, and a camera still being driven by the sky path would fight the
-      // flight home for the whole of its duration.
-      sky.current.active = false
-      sky.current.target = 0
-      sky.current.display = 0
-    },
-    zoomIn: () =>
-      new Promise<void>((resolve) => {
-        beginFlight()
-        // Started from the *aim*, not from camera.rotation -- the latter
-        // carries CameraLook's cursor offset, which gsap would capture as the
-        // tween's start value and then never unwind. Writing it back into
-        // camera.rotation first is what gsap.to() reads a beat later.
-        const startRotation = new THREE.Euler().setFromQuaternion(cameraBase, camera.rotation.order)
-        camera.lookAt(AVATAR_POSITION)
-        const targetRotation = camera.rotation.clone()
-        camera.rotation.copy(startRotation)
-
-        const forward = new THREE.Vector3(0, 0, -1).applyEuler(targetRotation)
-        const endPosition = camera.position.clone().addScaledVector(forward, ZOOM_IN_DISTANCE)
-
-        track(gsap.to(camera.position, {
-          x: endPosition.x,
-          y: endPosition.y,
-          z: endPosition.z,
-          duration: tweenDuration(ZOOM_IN_SECONDS),
-          ease: "power2.inOut",
-          onComplete: () => {
-            endFlight()
-            resolve()
-          },
-          // Missing for the same reason flyTo's was, with the same
-          // consequence: a killed zoomIn would never resolve and would hold
-          // activeFlights above zero for good.
-          onInterrupt: () => {
-            endFlight()
-            resolve()
-          },
-        }))
-        track(gsap.to(camera.rotation, {
-          x: targetRotation.x,
-          y: targetRotation.y,
-          z: targetRotation.z,
-          duration: tweenDuration(ZOOM_IN_SECONDS),
-          ease: "power2.inOut",
-          // gsap writes camera.rotation, we publish it as the new aim, and
-          // CameraLook re-applies its offset on top a fraction of a frame
-          // later. Publishing here rather than letting the look read
-          // camera.rotation back is what keeps the offset out of the aim.
-          onUpdate: () => {
-            setCameraBaseFromEuler(camera.rotation)
-            syncOrbitTarget(camera.rotation)
-          },
-        }))
-      }),
-    flyUp: () =>
-      new Promise<void>((resolve) => {
-        const fixedRotation = camera.rotation.clone()
-        // beginFlight/endFlight, which this used to skip. The sky driver's only
-        // guard is `activeFlights.current === 0`, so for the whole 5s of this
-        // tween the island journey spring could re-arm and fight it.
-        beginFlight()
-
-        // Build the sky around the heading the climb is about to freeze, and
-        // then CLIMB TO THE SKY'S OWN ENTRY POSE rather than to "up a bit".
-        //
-        // This is the remaining jump at the top. The camera used to rise by
-        // SKY_RISE holding x and z, which left it wherever zoomIn's 8-unit
-        // dolly had put it -- about 2 units off the avatar -- and the sky pose
-        // then placed it at CAMERA_BEHIND, 5.7. Nothing blended that: the
-        // position was simply written on the first sky frame, so the avatar
-        // changed size between two frames. The old comment claiming position
-        // was already continuous described setSkyEntryStop, which became a
-        // no-op when the orbit was deleted; the comment outlived its mechanism.
-        //
-        // Ending the climb ON the entry pose makes position continuous by
-        // construction, with nothing to blend. And it costs no aiming error,
-        // which is the reason this is safe to do while the aim is frozen:
-        // zoomIn dollies along the camera's own forward, and the sky pose sits
-        // back along that same forward, so the two are on one view line and
-        // pulling back along it does not change where the camera points.
-        const aim = new THREE.Vector3(0, 0, -1).applyQuaternion(cameraBase)
-        setFlightBaseHeading(Math.atan2(aim.x, aim.z))
-        const pose = avatarSkyPose(0)
-        cameraSkyPose(
-          0,
-          { x: pose.x, y: pose.y, z: pose.z },
-          skyScratch.position,
-          skyScratch.look,
-        )
-
-        track(gsap.to(camera.position, {
-          x: skyScratch.position.x,
-          y: skyScratch.position.y,
-          z: skyScratch.position.z,
-          // Shorter than the avatar's whole entry on purpose -- the camera
-          // arrives, settles, and the cutout follows it up a beat later. See
-          // AvatarController's SKY_ENTRY_* constants for the other half.
-          duration: tweenDuration(CLIMB_SECONDS),
-          ease: "power2.inOut",
-          onUpdate: () => syncOrbitTarget(fixedRotation),
-          onComplete: () => { endFlight(); resolve() },
-          onInterrupt: () => { endFlight(); resolve() },
-        }))
-      }),
-    // Takes up the camera at the top of the fly-up. No pose is captured here,
-    // unlike the avatar's: the camera path's first stop is DERIVED from where
-    // flyUp leaves both of them (see CAMERA_STOPS in config/skyJourney.ts), so
-    // offset 0 already is the current pose and there is nothing to blend out.
-    // `dive()` lived here -- move to a vantage, follow the avatar down, go
-    // under. Removed with the dive itself; /portfolio is entered through the
-    // Models portal now.
-    beginSkyJourney: () => {
-      // Pin the path's first stop to where the camera ACTUALLY is.
-      //
-      // The old version trusted a stop derived from ISLAND_CAMERA_POSITION and
-      // then hard-wrote the camera to it on the first frame -- an 8.000-unit
-      // snap from Home (exactly the zoomIn dolly, undone) and up to 39 units
-      // from another viewpoint. Measuring here is the same thing the avatar
-      // already does with skyBaseY, and it makes the hand-off correct from
-      // wherever the Poke Ball happened to be clicked.
-      // The flight heading is NOT captured here -- flyUp sets it, because that
-      // is where the climb's aim is frozen and flyUp has to know the entry pose
-      // to climb to it. Re-capturing here would give the same answer (the aim
-      // does not move during the climb) but would be a second statement of one
-      // fact, and the two could drift.
-      const pose = avatarSkyPose(0)
-      const avatarY = pose.y
-      const dx = camera.position.x - pose.x
-      const dz = camera.position.z - pose.z
-      setSkyEntryStop({
-        angle: Math.atan2(dx, dz),
-        distance: Math.hypot(dx, dz),
-        height: camera.position.y - avatarY,
-      })
-      // The aim flyUp is leaving us with, so the first sky frames can blend out
-      // of it rather than cut. Position is made continuous by the stop above;
-      // this is the other half.
-      // From cameraBase, NOT camera.quaternion.
-      //
-      // camera.quaternion at this instant still carries CameraLook's live
-      // cursor parallax -- up to 4 degrees of yaw and 3 of pitch, depending on
-      // where the pointer happens to be. Capturing that as the blend's start
-      // bakes it in, and CameraLook then composes its own offset on top of the
-      // blended result for the frame or two before its ramp catches up, so the
-      // tilt is briefly counted twice. Every other capture site in this file
-      // already reads cameraBase for exactly this reason.
-      sky.current.entryQuaternion.copy(cameraBase)
-      sky.current.entryBlend = 0
-      sky.current.active = true
-      sky.current.target = 0
-      sky.current.display = 0
-      resetSkyScroll()
-    },
-    // Must be called before the flight home, not after.
-    //
-    // The driver stands down while a flight is active, but `active` alone is
-    // not enough: once flyTo finishes and activeFlights drops back to zero the
-    // driver would resume and snap the camera straight back to the sky path,
-    // undoing the trip home a frame after it landed. Dropping the latch first
-    // is what makes flyTo the sole owner for the whole descent.
-    //
-    // This exists separately from endJourney because handleGoHome only calls
-    // that one on a coarse pointer -- the island journey's spring is never
-    // taken up on desktop -- so relying on it left the camera stuck at
-    // altitude on every desktop return.
-    endSkyJourney: () => {
-      // Put the entry stop back, or a second trip inherits the first one's.
-      resetSkyEntryStop()
-      sky.current.active = false
-      sky.current.target = 0
-      sky.current.display = 0
     },
     // The arrival move, fired at the same moment as the loading screen's
     // burst() rather than after it -- the snap to the wide start below happens
@@ -782,8 +412,8 @@ export const CameraController = forwardRef<CameraControllerHandle>((_props, ref)
             endFlight()
             resolve()
           },
-          // THE ONLY ONE OF THE FOUR FLIGHTS THAT LACKED THIS. flyRoute,
-          // flyUp and intro all had it; this did not, and it never showed
+          // THE ONLY ONE OF THE FLIGHTS THAT LACKED THIS. flyRoute and
+          // intro both had it; this did not, and it never showed
           // because nothing in the app killed a flight. abortFlights() now
           // does. Without this line, killing a flyTo would strand its
           // awaiter forever AND leave activeFlights above zero for the rest

@@ -4,7 +4,7 @@ import type { Material, Object3D } from 'three'
 // Turns shadow casting/receiving on for every mesh under a ref'd group.
 //
 // gltfjsx writes out plain <skinnedMesh>/<mesh> JSX with no shadow flags, so
-// most of the scene's props (the avatar, the palm, the gull, the pokeball...)
+// most of the scene's props (the avatar, the palm, the gull...)
 // were invisible to the key light's shadow map -- the only meshes with flags
 // are the ones baked into merged.glb. Setting them by hand would mean editing
 // hundreds of generated lines that get clobbered on the next re-export;
@@ -25,8 +25,8 @@ export function useShadows(
       if (!mesh.isMesh) return
       // Transparent and additive meshes are skipped: the shadow pass renders
       // depth only, so a beam of light or a glow cone would throw the same
-      // hard, fully opaque silhouette a solid object does. Pokeball's release
-      // beam is the case that forced this.
+      // hard, fully opaque silhouette a solid object does.
+      // A light beam is the case that forced this.
       if (isTransparent(mesh.material)) return
       o.castShadow = cast
       o.receiveShadow = receive

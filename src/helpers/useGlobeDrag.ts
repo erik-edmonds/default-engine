@@ -194,9 +194,7 @@ export function useGlobeDrag(active: boolean) {
         // at 1.05 rad and sat there while a probe watched for 25 seconds,
         // and no pin ever came round.
         //
-        // helpers/skyScroll.ts records this same trap in its own words --
-        // "the physics then runs slower than the clock whenever frames are
-        // slow" -- and sub-steps to avoid it. Nothing here needs sub-stepping.
+        // Nothing here needs sub-stepping.
         const step = delta
         if (!s.dragging) {
           s.idleFor += step

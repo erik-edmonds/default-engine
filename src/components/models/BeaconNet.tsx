@@ -12,7 +12,8 @@ import { LOWER } from "@/components/models/RuneStone"
  *  It is not there most of the time. A patch of it lights up somewhere, drifts,
  *  and goes out while another is starting; every few seconds an orange ring
  *  climbs the whole of it. Nothing of it is ever drawn over the icon: the half
- *  nearer the viewer stops short of it.
+ *  nearer the viewer stops short of it. Its sides stay straight: nothing moves
+ *  a joint off the cylinder.
  *
  *  Triangles with barycentric corners rather than line segments, because a GL
  *  line is one device pixel wide whatever you ask for. */
@@ -154,8 +155,10 @@ function netMaterial(up: THREE.Vector3, lean: number) {
           float d = distance(at, uPatch[i].xyz) + ragged;
           lit = max(lit, uLit[i] * (1.0 - smoothstep(uPatch[i].w * 0.25, uPatch[i].w, d)));
         }
-        float ring = (aRise - uRing) * 7.0;
-        at += outward * (0.05 * lit + 0.035 * exp(-ring * ring)) * step(0.0, aBeat);
+        // NOTHING PUSHES IT OUTWARD. A lit patch and the passing ring both used
+        // to swell the net where they were, and the cylinder read as bulging.
+        // The joints wander only round and up its surface, so it stays a
+        // straight-sided cylinder; the light and the ring are colour alone.
 
         at.xz += uLean * at.y;
         vec4 mv = modelViewMatrix * vec4(at, 1.0);

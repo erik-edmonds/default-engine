@@ -1,12 +1,11 @@
 "use client"
 import { themes } from "@/helpers/Interfaces";
-import { useAppState, inSkyJourney, goHomeRequest, titleScreenActive } from "@/helpers/StateProvider";
+import { useAppState, goHomeRequest, titleScreenActive } from "@/helpers/StateProvider";
 import { useAtomValue, useSetAtom } from "jotai";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 export function Favicon() {
   const { theme } = useAppState()
-  const journeyActive = useAtomValue(inSkyJourney)
   const titleActive = useAtomValue(titleScreenActive)
   // titleScreenActive now defaults to true so the button is never painted over
   // the loading screen. Only the island route has a title screen, though --
@@ -47,7 +46,7 @@ export function Favicon() {
         // clickable, and completely inert. Hand it to the camera instead.
         // Elsewhere (/portfolio and the project pages) the href is the whole
         // point and is left alone.
-        if (journeyActive || onIslandRoute) {
+        if (onIslandRoute) {
           e.preventDefault()
           requestGoHome((n) => n + 1)
         }

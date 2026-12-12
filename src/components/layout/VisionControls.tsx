@@ -21,12 +21,11 @@ import {
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 
-/** The button that gives the machine view the whole screen, and its keys: V
- *  there and back, Escape back. */
-export function VisionButton() {
-  const allowed = useVisionAllowed()
-  const flooded = useVisionFlooded()
-
+/** The machine view's keys: V there and back, Escape back, and the brackets
+ *  to size the circle. The button that went with them is in the menu now
+ *  (MinimapStage): clicking empty sky does the same, so it did not need a
+ *  place in the corner. */
+export function VisionKeys() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
@@ -45,25 +44,7 @@ export function VisionButton() {
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [])
-
-  if (!allowed) return null
-  return (
-    <button
-      type="button"
-      className="vision-button"
-      aria-pressed={flooded}
-      aria-keyshortcuts="V"
-      title="Machine view (V)"
-      onClick={toggleVision}
-    >
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
-        <path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0" />
-        <circle cx="12" cy="12" r="1" />
-      </svg>
-      <span>Machine view</span>
-    </button>
-  )
+  return null
 }
 
 /** A trackpad's pinch in Chrome, Edge and Firefox is a wheel with ctrl held,

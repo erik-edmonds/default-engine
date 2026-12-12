@@ -92,10 +92,12 @@ export function useMaxDpr({ maxDpr, maxPixels }: QualityPreset) {
  *  corrects it. It matters because the trial has to start somewhere, and a
  *  phone should not have to allocate a desktop's buffers to find out. */
 export function initQuality(gl: WebGLRenderingContext | WebGL2RenderingContext) {
-  let choice: QualityChoice = "auto"
+  // A phone starts on Medium rather than Auto, until its visitor picks
+  // something else; a saved Auto counts as a pick.
+  let choice: QualityChoice = window.matchMedia("(pointer: coarse)").matches ? "medium" : "auto"
   try {
     const saved = localStorage.getItem(KEY)
-    if (saved === "high" || saved === "medium" || saved === "low") choice = saved
+    if (saved === "auto" || saved === "high" || saved === "medium" || saved === "low") choice = saved
   } catch {}
   commit({ choice, auto: guess(gl) })
 }

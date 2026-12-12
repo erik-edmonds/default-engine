@@ -76,69 +76,36 @@ function useMinimapPoint(world: Pin) {
   return ref
 }
 
-/** One destination: four corners round the spot, and its name beside them
- *  once the map is big enough to read one. Lit where you are, and brighter
- *  still while it is pointed at. */
-function Stop({ pin, label, active, here }: { pin: Pin; label: string; active?: boolean; here?: boolean }) {
+/** One destination: a dot on the spot, and its name over it while it is where
+ *  you are. */
+function Stop({ pin, label, here }: { pin: Pin; label: string; here?: boolean }) {
   const ref = useMinimapPoint(pin) as React.RefObject<HTMLDivElement | null>
   return (
-    <div
-      ref={ref}
-      className="minimap-stop"
-      data-active={active ? "true" : undefined}
-      data-here={here ? "true" : undefined}
-      aria-hidden="true"
-    >
+    <div ref={ref} className="minimap-stop" data-here={here ? "true" : undefined} aria-hidden="true">
       <span className="minimap-stop-name">{label}</span>
     </div>
-  )
-}
-
-/** A destination's 44px hit target, on the same footing. */
-function StopHit({ pin, label, onPick, onHover }: {
-  pin: Pin; label: string; onPick: () => void; onHover?: (on: boolean) => void
-}) {
-  const ref = useMinimapPoint(pin) as React.RefObject<HTMLButtonElement | null>
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className="minimap-hit"
-      aria-label={label}
-      onClick={onPick}
-      // Focus as well as hover, so a keyboard visitor tabbing the map gets the
-      // same preview a pointer does.
-      onPointerEnter={() => onHover?.(true)}
-      onPointerLeave={() => onHover?.(false)}
-      onFocus={() => onHover?.(true)}
-      onBlur={() => onHover?.(false)}
-    />
   )
 }
 
 /** The shared innards: the island and the destinations.
  *
  *  One component for both sizes so the corner widget and the full-screen
- *  overlay cannot drift apart -- they are the same map, and the only difference
- *  between them is how big it is drawn and whether the destinations are
- *  clickable. */
+ *  overlay cannot drift apart -- they are the same map, drawn at two sizes.
+ *
+ *  NOTHING ON IT IS CLICKABLE. It shows where you are, turned to your point of
+ *  view, and that is all. Its spots used to be buttons that also turned the
+ *  island to preview them on hover, and the two fought: the island turned,
+ *  the spot moved out from under the cursor, the preview let go, the island
+ *  turned back, and the spot came back under the cursor -- over and over, as
+ *  long as the mouse stayed there. Travel is the list of names beside it. */
 export function MinimapFace({
-  interactive = false,
   labels,
-  onPick,
   phase = "day",
-  activeStop = null,
   currentStop = null,
-  onHoverStop,
   live = true,
 }: {
-  interactive?: boolean
   labels?: Record<string, string>
-  onPick?: (id: JourneyStopId) => void
   phase?: TimeOfDay
-  /** The destination being previewed, from the list or from the map itself. */
-  activeStop?: JourneyStopId | null
-  onHoverStop?: (id: JourneyStopId | null) => void
   /** Where the visitor is, lit. */
   currentStop?: string | null
   /** False keeps the island's renderer from existing at all, for a phone that
@@ -159,8 +126,8 @@ export function MinimapFace({
           mount, on resize and on a change of light, and then never again --
           the same budget as the still it replaces.
 
-          pointerEvents none: the 44px .minimap-hit buttons and the widget's own
-          <button> have to keep receiving the clicks. */}
+          pointerEvents none: the corner widget's own <button> has to keep
+          receiving the clicks. */}
       {live && <Canvas
         aria-hidden="true"
         frameloop="demand"
@@ -200,23 +167,9 @@ export function MinimapFace({
           key={stop.id}
           pin={stop.pin}
           label={labels?.[stop.id] ?? stop.id}
-          active={stop.id === activeStop}
           here={stop.id === currentStop}
         />
       ))}
-      {interactive && onPick && (
-        <div className="minimap-hits">
-          {STOPS.map((stop) => (
-            <StopHit
-              key={stop.id}
-              pin={stop.pin}
-              label={`Travel to ${labels?.[stop.id] ?? stop.id}`}
-              onPick={() => onPick(stop.id)}
-              onHover={(on) => onHoverStop?.(on ? stop.id : null)}
-            />
-          ))}
-        </div>
-      )}
     </div>
   )
 }

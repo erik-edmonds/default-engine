@@ -9,7 +9,7 @@ import { cameraBase, cameraShakeActive, initCameraBase } from "@/helpers/cameraB
 import { cursorLock, pointerState } from "@/helpers/cursor"
 import { prefersReducedMotion } from "@/helpers/motion"
 import { useAtomValue } from "jotai"
-import { cameraFlying, inSkyJourney, openPortalId } from "@/helpers/StateProvider"
+import { cameraFlying, openPortalId } from "@/helpers/StateProvider"
 import { xrActive, xrArmed, xrPriority } from "@/helpers/xr"
 
 // How far the view swings at the very edge of the screen. Small on purpose:
@@ -19,9 +19,8 @@ import { xrActive, xrArmed, xrPriority } from "@/helpers/xr"
 const MAX_YAW = THREE.MathUtils.degToRad(4)
 const MAX_PITCH = THREE.MathUtils.degToRad(3)
 
-// The same 0.25s the rest of the scene damps on (CameraHelpers.tsx's Rig,
-// AvatarController's sky scroll), so the view lags the cursor by the same
-// amount everything else lags its input.
+// The same 0.25s the rest of the scene damps on, so the view lags the cursor
+// by the same amount everything else lags its input.
 const SMOOTH_TIME = 0.25
 
 // One dropped frame must not teleport the view. Same clamp, and the same
@@ -54,11 +53,6 @@ export function CameraLook() {
   const offset = useRef({ yaw: 0, pitch: 0, amplitude: 1 })
   // Read as refs, not as props: these change a handful of times in a session
   // and must not re-render a component that writes the camera every frame.
-  const skyJourneyValue = useAtomValue(inSkyJourney)
-  const skyJourney = useRef(skyJourneyValue)
-  useEffect(() => {
-    skyJourney.current = skyJourneyValue
-  }, [skyJourneyValue])
   const portalValue = useAtomValue(openPortalId) !== null
   const portalOpen = useRef(portalValue)
   useEffect(() => {
@@ -134,8 +128,7 @@ export function CameraLook() {
     // Parallax is eased OUT whenever something else owns the framing, rather
     // than disappearing with the component.
     //
-    // This used to be mounted on `!isInSkyJourneyValue`, so at the moment the
-    // journey began it unmounted holding up to 4 degrees of yaw and 3 of pitch
+    // Unmounting it instead once dropped up to 4 degrees of yaw and 3 of pitch
     // -- and unmounting unwinds nothing, so that offset vanished in a single
     // frame. It landed on exactly the frame that already carried the camera's
     // hand-over, adding to a step that was already the biggest in the
@@ -144,7 +137,6 @@ export function CameraLook() {
     // drop. Every gate below is folded into that same amplitude for the same
     // reason -- do NOT turn any of them into a mount condition.
     //
-    //   skyJourney  the journey owns the camera outright.
     //   portalOpen  a portal interior is drawn with the SAME camera as the
     //               overworld (helpers/globeMarker.ts), so cursor parallax
     //               swings the interior too -- which reads as the world
@@ -152,7 +144,7 @@ export function CameraLook() {
     //               foreground left to parallax against.
     //   flying      a hotspot flight or the portal entry slerps the aim; a
     //               swing on top of that is a wobble, not parallax.
-    const amplitude = skyJourney.current || portalOpen.current || flying.current ? 0 : 1
+    const amplitude = portalOpen.current || flying.current ? 0 : 1
     easing.damp(offset.current, "amplitude", amplitude, SMOOTH_TIME, dt)
 
     // Targets are zero when the pointer leaves, so the view eases back to the

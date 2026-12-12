@@ -52,7 +52,7 @@ const CATCH_UP_SECONDS = 0.5
 const ERIK_HEIGHT = 1
 const NAME_REFRESH_SECONDS = 0.5
 /** The corner the buttons are in, top right, which a hop keeps out of. */
-const BUTTONS = { width: 280, height: 110 }
+const BUTTONS = { width: 170, height: 110 }
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const toward = (from: number, to: number, step: number) =>

@@ -38,8 +38,7 @@ export function OpticsCamera({
   blocked,
 }: {
   controller: React.RefObject<CameraControllerHandle | null>
-  /** A portal is open, or the sky journey has begun. Both take the camera, and
-   *  two owners is one too many -- so a run in progress is abandoned rather
+  /** A portal is open. That takes the camera, and two owners is one too many -- so a run in progress is abandoned rather
    *  than allowed to fight for it. */
   blocked: boolean
 }) {

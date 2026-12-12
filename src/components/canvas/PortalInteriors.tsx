@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import * as THREE from "three"
 import { useFrame, useThree, type ThreeElements } from "@react-three/fiber"
 import { useRouter } from "next/navigation"
@@ -32,11 +32,8 @@ import { prefersReducedMotion } from "@/helpers/motion"
 // a destination. These are three genuinely different things, each one saying
 // something about where its portal goes.
 //
-// Models IS the work now: the live water with the four project cards hanging
-// down it, scrollable, which is the whole of what /portfolio used to be. The
-// point cloud moved across to About, taking the globe's place. earth.glb is out
-// of the project entirely; nothing here is a downloaded prop except the avatar,
-// which is the scene's own.
+// earth.glb is out of the project entirely; nothing here is a downloaded prop
+// except the avatar, which is the scene's own.
 
 /** A drifting cloud of points.
  *
@@ -105,15 +102,6 @@ function PointCloudInterior({ count = 1400, accent = '#8fd4ff' }: { count?: numb
     </group>
   )
 }
-
-// The pool's dimensions now live in config/pool.ts, so FishSchool can read
-// them without importing this file back (see that file's header).
-
-/** The pool. Lifted into its own module and lazily loaded -- keeping it in
- *  this file was not actually "shelved", because the import alone dragged the
- *  entire water subsystem and a 0.19MB preload into every island load. See
- *  WaterInterior.tsx. */
-const WaterInterior = lazy(() => import("@/components/canvas/WaterInterior"))
 
 /** The avatar that is stood on the island outside.
  *
@@ -837,13 +825,6 @@ export function PortalInterior({ kind, accent, count, open }: { kind: PortalInte
   if (kind === "globe") return <GlobeInterior open={open} />
   if (kind === "minigame") return <MiniGameInterior />
   if (kind === "points") return <PointCloudInterior accent={accent} count={count} />
-  if (kind === "water") {
-    return (
-      <Suspense fallback={null}>
-        <WaterInterior open={open} />
-      </Suspense>
-    )
-  }
   if (kind === "vr") return <VrInterior />
   if (kind === "categories") return <CategoriesInterior open={open} />
   // Nothing through the window yet but the room itself.

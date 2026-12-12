@@ -3,9 +3,9 @@ import * as THREE from "three"
 /** Stop working out the light from lights that are not lighting anything.
  *
  *  three runs the whole lighting sum for every light, on every pixel, whether
- *  or not any of it arrives. This scene keeps ten lights mounted for good --
- *  taking one away recompiles every material, so the torches, the stage spots,
- *  the thunder and the paper world's key are all turned down to nothing rather
+ *  or not any of it arrives. This scene keeps its lights mounted for good --
+ *  taking one away recompiles every material, so the torches, the stage spots
+ *  and the thunder are all turned down to nothing rather
  *  than removed -- and at any moment most pixels are reached by three of them.
  *
  *  three already works out which: `visible` is false when a light's colour at

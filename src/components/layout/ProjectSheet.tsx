@@ -13,14 +13,19 @@ import { prefersReducedMotion } from "@/helpers/motion"
  *  bottom of the screen over the portal.
  *
  *  THE MOTION. The scene behind dims, and the sheet rises with its top corners
- *  rounded, stopping just short of the top so they stay in view. Once it is
+ *  rounded. It lands covering the whole screen, the corners squaring off over
+ *  the last of the rise so nothing of the scene shows round them. Once it is
  *  nearly up, the title and then the cards fade up after it, one after another.
  *
  *  It goes with the close button, with Escape, or with leaving the portal --
  *  which puts everything in helpers/categories.ts back, sheet included. */
 
-/** How dark the scene behind goes. (The sheet's corners are in globals.css.) */
+/** How dark the scene behind goes. */
 const DIM = 0.35
+/** The top corners while it rises, and over how much of the last of the rise
+ *  (as a share of the screen's height) they square off. */
+const CORNER_PX = 28
+const CORNER_FLATTEN = 8
 /** When the content starts after the sheet sets off, and how far apart each
  *  piece follows the one before. */
 const CONTENT_DELAY_MS = 220
@@ -32,6 +37,8 @@ const TILT_DEGREES = 10
 const TILT_LIFT = 1.04
 /** The card's hairline edge, a shade under the card itself. */
 const CARD_EDGE = "#d3cab8"
+
+const corner = (rise: number) => `${CORNER_PX * Math.min(1, Math.max(0, rise) / CORNER_FLATTEN)}px`
 
 export function ProjectSheet() {
   const id = useOpenSheet()
@@ -63,7 +70,11 @@ export function ProjectSheet() {
           role="dialog"
           aria-modal="true"
           aria-label={item.label}
-          style={{ transform: style.rise.to((v) => `translate3d(0, ${v}%, 0)`) }}
+          style={{
+            transform: style.rise.to((v) => `translate3d(0, ${v}%, 0)`),
+            borderTopLeftRadius: style.rise.to(corner),
+            borderTopRightRadius: style.rise.to(corner),
+          }}
           // The island listens for the wheel; what scrolls here is the sheet.
           onWheel={(event) => event.stopPropagation()}
         >

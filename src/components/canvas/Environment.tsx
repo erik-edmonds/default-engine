@@ -2,15 +2,6 @@
 
 import { useEffect, useMemo, useRef } from "react"
 import * as THREE from "three"
-import { useAtomValue } from "jotai"
-import {
-  PAPER_SKY,
-  PAPER_FADE_IN,
-  PAPER_FADE_OUT,
-  PAPER_FADE_MAX_DELTA,
-  skyAltitudeShare,
-} from "@/config/paperSky"
-import { inSkyJourney } from "@/helpers/StateProvider"
 import { useFrame } from "@react-three/fiber"
 // NOT drei's <Sky> -- the sky here is the custom two-colour smoothstep dome
 // below. (That import was dead and has been removed.)
@@ -145,23 +136,6 @@ const CAMPFIRE_GLOW_DAMP = 2.5
 const AURORA_SUN_OPACITY_FLOOR = 0.05
 const AURORA_SUN_OPACITY_CEIL = 0.2
 
-/** How far the island's four-role rig is dimmed once the paper world is fully
- *  up. Not to zero: the avatar is still a 3D character in the middle of the
- *  frame and losing all of its modelling makes it read as a sticker. */
-const ISLAND_RIG_DIM = 0.75
-
-/** The paper world's own light. Neutral, nearly frontal, and flat -- the
- *  cutouts carry their colour in their own textures and want to be lit evenly,
- *  not modelled. Placed in front and slightly above the corridor so the cloud
- *  normals read without any one edge catching a hot highlight. */
-const PAPER_LIGHT = {
-  ambient: "#e8f1fb",
-  ambientIntensity: 1.5,
-  key: "#ffffff",
-  keyIntensity: 1.6,
-  keyPosition: [6, 14, 26] as [number, number, number],
-} as const
-
 const skyVertexShader = /* glsl */ `
   varying vec3 vPos;
   void main() {
@@ -174,12 +148,6 @@ const skyFragmentShader = /* glsl */ `
   uniform vec3 uTop;
   uniform vec3 uMid;
   uniform vec3 uHorizon;
-  /** 0 = the island's sky, 1 = the paper backdrop. Crossfaded, never switched:
-   *  a cut here is exactly the abrupt hand-over the journey used to have. */
-  uniform float uPaper;
-  uniform vec3 uPaperBase;
-  uniform vec3 uPaperStripe;
-  uniform float uStripeFreq;
   varying vec3 vPos;
   void main() {
     // Single monotonic curve, horizon (lightest) to zenith (darkest) -- no
@@ -197,44 +165,7 @@ const skyFragmentShader = /* glsl */ `
     vec3 sky = mix(uHorizon, uMid, smoothstep(-0.1, 0.2, y));
     sky = mix(sky, uTop, smoothstep(0.1, 0.6, y));
 
-    // ---------------------------------------------------------- construction paper
-    //
-    // The sky journey's destination is a flat paper world, so the dome turns
-    // into the sheet it is pinned to rather than a second dome being mounted
-    // over the first: one mesh, one material, one writer, and a uniform to
-    // cross between them.
-    //
-    // Stripes run with the AZIMUTH, not with world x. A plane of constant x
-    // cuts a sphere in a circle that closes over the top, so world-x stripes
-    // converge to a point at the zenith and read as a beach ball; by azimuth
-    // they stay parallel all the way up, which is what a sheet of striped
-    // paper behind the scene looks like.
-    float az = atan(dir.x, dir.z);
-    // uStripeFreq is stripes per FULL TURN, and it must be an even integer --
-    // that is the whole seam fix. atan returns (-PI, PI], so the two sides of
-    // the wrap are the same direction in space but +PI and -PI in the formula.
-    // The old value was stripes per RADIAN (16), which is 100.53 per turn, so
-    // the two sides evaluated to fract(+50.27) = 0.265 and fract(-50.27) =
-    // 0.735 -- a hard vertical discontinuity from zenith to nadir, which is the
-    // "two uneven pieces of texture" in the backdrop. With an even integer
-    // count both sides land on fract(+/-N/2) = 0 and the seam cannot exist.
-    float s = fract(az * uStripeFreq / 6.283185307179586);
-    // Soft-edged bands. The reference paper has a slight sheen rather than a
-    // hard print edge, so this is a smoothstep pair, not a step().
-    float band = smoothstep(0.0, 0.22, s) * (1.0 - smoothstep(0.5, 0.72, s));
-    vec3 paper = mix(uPaperBase, uPaperStripe, band * 0.55);
-
-    // Paper is lit by the room it is in: a little brighter toward the middle,
-    // falling off at the top and the edges. Without this it reads as a flat
-    // fill and the cutouts in front of it have nothing to sit against.
-    paper *= 1.0 - 0.28 * smoothstep(0.1, 0.95, abs(y));
-    // No horizontal vignette. It used to key off abs(dir.x), a WORLD axis --
-    // harmless when the camera never turned, but the flight banks now, so it
-    // would slide across the backdrop as the heading changes. A vignette that
-    // moves relative to the paper it is printed on reads as a lighting bug.
-
-
-    gl_FragColor = vec4(mix(sky, paper, uPaper), 1.0);
+    gl_FragColor = vec4(sky, 1.0);
   }
 `
 
@@ -277,26 +208,8 @@ export function Environment({
    *  were handed for this same change, or they visibly desync. */
   transitionSeconds?: number
 }) {
-  // Read through a ref: this component's work is one useFrame writing uniforms
-  // every frame, and re-rendering it on a state change would be the expensive
-  // way to learn one boolean.
-  const inSkyJourneyValue = useAtomValue(inSkyJourney)
-  const inSkyJourneyRef = useRef(inSkyJourneyValue)
-  // The sequence flag is GONE from this file. It used to gate the paper
-  // backdrop, and gating on it is what made the trip home snap: see the
-  // note on paperTarget below. Altitude carries the whole hand-over now, in
-  // both directions.
-  /** 0 on the island, 1 in the paper world, and every value between during the
-   *  hand-over. One number drives the backdrop, the celestials and the fog, so
-   *  they cannot get out of step with each other. */
-  const paperBlendRef = useRef(inSkyJourneyValue ? 1 : 0)
-  // Scratch colours, reused rather than allocated each frame -- same reason as
-  // keyDir below.
-  const paperAmbientRef = useRef<THREE.AmbientLight>(null)
-  const paperKeyRef = useRef<THREE.DirectionalLight>(null)
+  // Scratch colour, reused rather than allocated each frame.
   const fogScratch = useRef(new THREE.Color())
-  const paperFogColor = useRef(new THREE.Color(PAPER_SKY.base))
-  useEffect(() => { inSkyJourneyRef.current = inSkyJourneyValue }, [inSkyJourneyValue])
 
   // The single continuously-tweened source of truth. A ref (not state) --
   // this is read imperatively every frame in useFrame below, same pattern
@@ -400,10 +313,6 @@ export function Environment({
           uTop: { value: new THREE.Color(PRESETS[target].skyTop) },
           uMid: { value: new THREE.Color(PRESETS[target].skyMid) },
           uHorizon: { value: new THREE.Color(PRESETS[target].skyHorizon) },
-          uPaper: { value: 0 },
-          uPaperBase: { value: new THREE.Color(PAPER_SKY.base) },
-          uPaperStripe: { value: new THREE.Color(PAPER_SKY.stripe) },
-          uStripeFreq: { value: PAPER_SKY.stripeFreq },
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -440,49 +349,6 @@ export function Environment({
   useFrame((state, delta) => {
     const b = blendRef.current
 
-    // How much of the paper world is showing. Damped toward the journey's
-    // state so the two worlds pass through each other rather than cutting --
-    // ONE number, read by the backdrop, the light rig, the celestials and the
-    // fog, so none of them can get out of step with the others.
-    //
-    // Computed here, at the top of the frame, because the light rig below
-    // reads it. It used to sit further down, next to the celestials.
-    // Driven by ALTITUDE ALONE, so the backdrop arrives with the climb rather
-    // than switching on when the camera stops -- and, just as importantly,
-    // LEAVES with the descent. See PAPER_FADE_START_Y.
-    //
-    // The sequence flag used to gate this, and that is what made coming home
-    // awkward: handleGoHome drops the flag on the frame the button is
-    // pressed, so the paper sky dissolved back to the island's while the
-    // camera was still a hundred and fifty units up, and you then flew down
-    // through a world that had already gone. The lens next door had the
-    // identical bug and the identical fix -- its comment is worth reading,
-    // and its argument applies unchanged here: height is the honest input,
-    // and the island's own camera never goes above 16 units against this
-    // ramp's 22-unit floor, so off-sequence this is zero on its own.
-    const paperTarget = skyAltitudeShare(state.camera.position.y)
-    paperBlendRef.current = THREE.MathUtils.damp(
-      paperBlendRef.current,
-      paperTarget,
-      // Leaving is quicker than arriving: coming home you have already decided
-      // to go, and a slow dissolve there reads as lag rather than as grace.
-      paperTarget > paperBlendRef.current ? 1 / PAPER_FADE_IN : 1 / PAPER_FADE_OUT,
-      // Clamped: an unclamped damp takes a visible bite out of the fade on a
-      // long frame, and the hand-over is where the long frames are.
-      Math.min(delta, PAPER_FADE_MAX_DELTA),
-    )
-    const paperShare = paperBlendRef.current
-    skyMaterial.uniforms.uPaper.value = paperShare
-
-    // The island's cinematic rig, dimmed as the paper world arrives.
-    //
-    // It is a FOUR-ROLE rig aimed at the island: key, fill, rim, kick, with a
-    // shadow target at y -4. Directional lights are position-independent, so
-    // every one of those angles and intensities hits a prop 160 units up
-    // exactly as it hits the island -- and at evening the key is #ff9d5c at
-    // 2.6 and the rim #ff7a6b at 1.9, which is a strong orange raking light
-    // across what is meant to read aswhite paper. It is dimmed rather than cut so
-    // the avatar keeps some of its own modelling on the way up.
     // THE SURVEY DIMMER, folded into the rig's existing multiplier.
     //
     // While the beacon is scanning, the world is taken down to OPTICS_DIM so
@@ -507,10 +373,7 @@ export function Environment({
     //
     // The stage at Contact folds in here too: see helpers/stage.ts.
     const opticsDim = litShare()
-    const islandLight = (1 - paperShare * ISLAND_RIG_DIM) * opticsDim
-
-    if (paperAmbientRef.current) paperAmbientRef.current.intensity = PAPER_LIGHT.ambientIntensity * paperShare
-    if (paperKeyRef.current) paperKeyRef.current.intensity = PAPER_LIGHT.keyIntensity * paperShare
+    const islandLight = opticsDim
 
     // The sky is unlit -- its fragment shader writes gl_FragColor from these
     // two colours and nothing else -- so the rig above does not reach it, and
@@ -521,8 +384,8 @@ export function Environment({
     skyMaterial.uniforms.uMid.value.set(b.skyMid).multiplyScalar(skyShare())
     skyMaterial.uniforms.uHorizon.value.set(b.skyHorizon).multiplyScalar(skyShare())
 
-    // THESE THREE ARE DEAD and have been since the paper world arrived. The
-    // block near the end of this callback (search for paperFogColor) writes
+    // THESE THREE ARE DEAD. The block near the end of this callback (the
+    // authoritative fog write) writes
     // colour, near and far again, unconditionally, so whatever is set here is
     // overwritten before the frame renders. Left in place rather than deleted
     // because the ordering is the point: the survey dimmer was first applied
@@ -620,17 +483,6 @@ export function Environment({
       moonGroupRef.current.position.set(ARC_CENTER_X + ARC_RADIUS * Math.cos(rad), ARC_CENTER_Y + ARC_RADIUS * Math.sin(rad), b.moonZ)
       moonGroupRef.current.lookAt(ISLAND_CAMERA_POSITION)
     }
-    // The sky FURNITURE leaves early; the backdrop keeps blending after it has
-    // gone. Two curves, not one, because they are solving different problems.
-    //
-    // The backdrop wants a long dissolve -- that is the whole point of the
-    // crossfade. The sun and moon do not: from the journey camera they sit
-    // about 23 degrees BELOW the viewer (they ride a world-fixed arc the
-    // journey rises past), so a slow fade means several seconds of a sunset
-    // glowing underneath your feet. Gone by the time the dissolve is half done
-    // reads as the island's sky being drawn away first.
-    const furnitureShare = Math.max(0, 1 - paperShare / 0.45)
-
     // SKY FURNITURE GOES OUT ENTIRELY DURING A SURVEY, not down to OPTICS_DIM
     // with the lit world. The discs are unlit meshBasicMaterials carrying HDR
     // colour (Sun.tsx multiplies #ff8c1a by 2.6) and the aurora is an additive
@@ -646,7 +498,7 @@ export function Environment({
     // THE STARS ARE DELIBERATELY NOT IN THIS. They are points rather than
     // areas, so they wash nothing out, and a dark sky with stars still in it
     // is what gives the survey somewhere to happen.
-    const surveyShare = furnitureShare * glowShare()
+    const surveyShare = glowShare()
 
     // Hidden outright when faded out, not merely transparent. Both materials
     // are `transparent` with depthWrite left on, so an opacity-0 disc was
@@ -657,39 +509,6 @@ export function Environment({
     // of the four phases have the sun at zero anyway.
     if (sunMaterialRef.current) sunMaterialRef.current.opacity = b.sunOpacity * surveyShare
     if (moonMaterialRef.current) moonMaterialRef.current.opacity = b.moonOpacity * surveyShare
-    // Everything celestial is world-fixed at ground level, so the sky journey
-    // rises PAST it rather than toward it.
-    //
-    // The sun and moon ride an arc centred at (6, -8) of radius 80; from the
-    // journey camera the day sun sits about 23 degrees BELOW the horizon and
-    // 28 across -- inside a 25/40-degree half-frustum, i.e. in the lower right
-    // of frame, underneath the viewer. Night puts the moon in the same spot,
-    // and evening is worst because it is the one phase with a lens flare, so
-    // SunFlare throws one from a sun beneath your feet.
-    //
-    // Stars is a shell of radius 100-150 centred on the origin and the camera
-    // climbs to roughly that radius, so half the field ends up behind it with
-    // the nearest stars a few units away. Sparkles is a 50-unit cube at the
-    // origin, which becomes a glitter slab far below.
-    //
-    // Hiding them is deterministic; flying higher only pushes the sun further
-    // down until it happens to clear the frustum edge.
-    // (blend computed above, before the opacities that read it)
-    // Crossfaded, not switched. As a boolean this was the abrupt hand-over:
-    // the island's whole sky -- moon, stars, aurora -- vanished on one frame
-    // while the camera was still climbing, and what it vanished INTO was an
-    // empty gradient, because the paper world did not exist yet. Now the two
-    // worlds pass through each other over PAPER_FADE seconds.
-    // The glare leaves with the sun that casts it.
-    //
-    // This was the "weird evening glare on the avatar". SunFlare is inside the
-    // composer with no journey gate at all, and the celestial fade above only
-    // hid the DISC. Evening is the one phase with flareOpacity 1, and from the
-    // journey camera the sun sits ~119 units below -- so an invisible sun went
-    // on throwing a full-strength flare, and the library mirrors its ghosts
-    // through frame centre (-lensPosition * 0.25 and * 1.25), which lands them
-    // squarely on the avatar. FLARE_GAIN is (22, 12, 6), added before Bloom and
-    // before AgX, so it is not subtle.
     // THE GLARE GOES OUT ENTIRELY DURING A SURVEY, not just down with
     // everything else -- `surveyShare`, not `opticsDim`. A lens flare is a
     // full-screen additive pass, so even a fortieth of it is a wash across the
@@ -710,24 +529,17 @@ export function Environment({
 
     if (sunGroupRef.current) sunGroupRef.current.visible = b.sunOpacity * surveyShare > 0.01
     if (moonGroupRef.current) moonGroupRef.current.visible = b.moonOpacity * surveyShare > 0.01
-    if (starsGroupRef.current) starsGroupRef.current.visible = b.starsOpacity * furnitureShare > 0.5
+    if (starsGroupRef.current) starsGroupRef.current.visible = b.starsOpacity > 0.5
     if (auroraMaterialRef.current) {
       auroraMaterialRef.current.uniforms.uTime.value = state.clock.elapsedTime
       const auroraVisibility = 1 - THREE.MathUtils.smoothstep(b.sunOpacity, AURORA_SUN_OPACITY_FLOOR, AURORA_SUN_OPACITY_CEIL)
-      // The aurora's band height comes from direction-from-the-origin, so
-      // rising 160 units sinks the curtain toward the horizon. Faded out with
-      // the rest of the sky furniture.
+      // Out with the rest of the sky furniture during a survey.
       const auroraOpacity = b.auroraOpacity * auroraVisibility * surveyShare
       auroraMaterialRef.current.uniforms.uOpacity.value = auroraOpacity
       // Three phases out of four it is at nothing, and it covers the whole sky.
       auroraMaterialRef.current.visible = auroraOpacity > 0.001
     }
 
-    // The island's fog is depth cue for a world with depth. The paper world is
-    // a flat sheet a few units behind flat cutouts, and fog over that reads as
-    // a smear -- so it is pushed out of range as the paper arrives rather than
-    // switched off, which would pop.
-    //
     // THE AUTHORITATIVE FOG WRITE. An earlier copy near the top of this
     // callback sets the same three fields and is overwritten here.
     //
@@ -745,9 +557,9 @@ export function Environment({
     // over distance, so it belongs with the other additive terms that go out
     // entirely rather than with the lit world that stops at OPTICS_DIM. 
     fogScratch.current.set(b.fogColor)
-    fog.color.lerpColors(fogScratch.current, paperFogColor.current, paperShare).multiplyScalar(glowShare())
-    fog.near = THREE.MathUtils.lerp(b.fogNear, 600, paperShare)
-    fog.far = THREE.MathUtils.lerp(b.fogFar, 1400, paperShare)
+    fog.color.copy(fogScratch.current).multiplyScalar(glowShare())
+    fog.near = b.fogNear
+    fog.far = b.fogFar
 
     // Out, on the stage: a flame lights itself.
     const lit = campfireLitRef.current && stageRun.dim < 0.5
@@ -774,18 +586,6 @@ export function Environment({
           first frame before that runs. */}
       <ambientLight ref={ambientRef} />
       <hemisphereLight ref={hemiRef} />
-
-      {/* The paper world's own rig, crossfading in as the island's dims out.
-          Neutral and nearly frontal on purpose: these props are flat cutouts
-          and the look is even, printed colour, not modelling. Two lights, both
-          cheap, neither casting. */}
-      <ambientLight ref={paperAmbientRef} color={PAPER_LIGHT.ambient} intensity={0} />
-      <directionalLight
-        ref={paperKeyRef}
-        color={PAPER_LIGHT.key}
-        intensity={0}
-        position={PAPER_LIGHT.keyPosition}
-      />
 
       {/* KEY */}
       <directionalLight

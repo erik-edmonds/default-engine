@@ -66,8 +66,10 @@ export const visionSize = { want: 1, now: 1 }
 let flooded = false
 let allowed = false
 /** Whether the circle follows the cursor at all. Off leaves the machine view
- *  button and V working: those are asked for, the circle is not. */
-let on = true
+ *  and V working: those are asked for, the circle is not.
+ *
+ *  Off until someone turns it on in the menu. */
+let on = false
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach((listener) => listener())
 const subscribe = (listener: () => void) => {
@@ -86,34 +88,60 @@ export function setVisionFlooded(value: boolean) {
 }
 export const toggleVision = () => setVisionFlooded(!flooded)
 
+/** When a flood was asked for from somewhere vision is not allowed -- the
+ *  menu, which turns it off while it is open -- so that it can happen as soon
+ *  as it is. Only for a moment: a request that finds no place soon after is
+ *  dropped rather than springing on someone later. */
+let floodWanted = 0
+const FLOOD_WAIT_MS = 1500
+export function requestVisionFlood() {
+  if (allowed) {
+    setVisionFlooded(true)
+    return
+  }
+  floodWanted = performance.now()
+}
+
 /** Whether there is a place for it at all just now. Losing that drops the flood
  *  too, so that nothing comes back out of a portal into the dark. */
 export function setVisionAllowed(value: boolean) {
   if (value === allowed) return
   allowed = value
   if (!value) flooded = false
+  else if (floodWanted && performance.now() - floodWanted < FLOOD_WAIT_MS) flooded = true
+  if (value) floodWanted = 0
   tell()
 }
 
 const never = () => false
-const always = () => true
 export const useVisionFlooded = () => useSyncExternalStore(subscribe, visionFlooded, never)
 export const useVisionAllowed = () => useSyncExternalStore(subscribe, visionAllowed, never)
 
 // ---- size, and off
 
 export const visionOn = () => on
-export const useVisionOn = () => useSyncExternalStore(subscribe, visionOn, always)
+export const useVisionOn = () => useSyncExternalStore(subscribe, visionOn, never)
 
 const SIZE_KEY = "vision-size"
-const ON_KEY = "vision-on"
+/** A new key, not "vision-on": that one was written as "1" every time the size
+ *  was saved, so nearly every returning visitor has it, and reading it would
+ *  turn the circle back on for people who never asked for it. Written only by
+ *  the switch. */
+const ON_KEY = "lens-on"
 
 function save() {
   try {
     localStorage.setItem(SIZE_KEY, visionSize.want.toFixed(3))
-    localStorage.setItem(ON_KEY, on ? "1" : "0")
   } catch {
     // Private windows and full disks: it just will not be remembered.
+  }
+}
+
+function saveOn() {
+  try {
+    localStorage.setItem(ON_KEY, on ? "1" : "0")
+  } catch {
+    // As above.
   }
 }
 
@@ -122,8 +150,8 @@ export function loadVisionPrefs() {
   try {
     const size = Number(localStorage.getItem(SIZE_KEY))
     if (size >= VISION_SIZE.min && size <= 1) visionSize.want = visionSize.now = size
-    if (localStorage.getItem(ON_KEY) === "0") {
-      on = false
+    if (localStorage.getItem(ON_KEY) === "1") {
+      on = true
       tell()
     }
   } catch {
@@ -141,6 +169,7 @@ export function setVisionOn(value: boolean) {
   if (on && visionSize.want < VISION_SIZE.min) visionSize.want = VISION_SIZE.min
   opened = 1
   save()
+  saveOn()
   tell()
 }
 

@@ -9,22 +9,6 @@ import { SunFlare } from "@/components/canvas/SunFlare"
 import { VisionLens } from "@/components/canvas/VisionLens"
 import { QUALITY, type QualityLevel } from "@/config/quality"
 
-/** N8AO's intensity while the paper world is up.
- *
- *  NOT zero, and the difference is the black spots. n8ao's composite shader
- *  ends with `float finalAo = pow(texel.r, intensity)` (n8ao/dist/N8AO.js:671),
- *  and pow(0.0, 0.0) is explicitly UNDEFINED in the GLSL ES spec. Drivers
- *  typically evaluate pow as exp2(y * log2(x)), so x=0 gives log2(0) = -inf,
- *  0 * -inf = NaN, and every fully-occluded pixel comes out NaN. <Bloom
- *  mipmapBlur levels={7}> then averages that NaN across seven mip levels and
- *  AgX clamps the result to black -- which is how a handful of bad pixels
- *  becomes the big soft black blobs that flicker in and out. Undefined
- *  behaviour is per-driver, which is why it looked intermittent.
- *
- *  Small enough to be invisible (pow(x, 1e-3) is within 0.7% of 1 for any x
- *  above 0.001), large enough to be defined. */
-const AO_OFF = 0.001
-
 /** Where the bloom lands once the arrival has ramped it up from 0. */
 export const BLOOM_INTENSITY = 0.85
 
@@ -109,7 +93,6 @@ interface PostEffectsProps {
   enabled: boolean
   level: QualityLevel
   isCoarsePointer: boolean
-  inSky: boolean
 }
 
 /** Everything that happens to the image after the scene is drawn.
@@ -131,7 +114,7 @@ export const PostEffects = memo(function PostEffects(props: PostEffectsProps) {
   return <Chain key={`${shades}-${edgeSmoothing}`} shades={shades} {...props} />
 })
 
-function Chain({ enabled, level, isCoarsePointer, inSky, shades }: PostEffectsProps & { shades: boolean }) {
+function Chain({ enabled, level, isCoarsePointer, shades }: PostEffectsProps & { shades: boolean }) {
   const { cornerShading, edgeSmoothing } = QUALITY[level]
   // SMAA is the better of the two and takes three passes over the screen to
   // FXAA's one. Where there are two pixels or so to every one you can make out,
@@ -187,12 +170,8 @@ function Chain({ enabled, level, isCoarsePointer, inSky, shades }: PostEffectsPr
     // resolved at the end. The last pass below finds the edges in the finished
     // image and smooths those, which at this resolution looks the same.
     <EffectComposer ref={onComposer} enabled={enabled} multisampling={0}>
-      {/* Turned DOWN in the paper world, not unmounted. Ambient occlusion is
-          exactly what a cutout must not have -- it puts contact shading into
-          the gaps between flat shapes and turns a sheet of paper back into an
-          object. Down, though -- NOT to zero. See AO_OFF. */}
       {shades ? (
-        <N8AO ref={onAo as never} halfRes depthAwareUpsampling={false} aoRadius={1.2} intensity={inSky ? AO_OFF : 1.2} distanceFalloff={1} quality={isCoarsePointer ? "performance" : "low"} />
+        <N8AO ref={onAo as never} halfRes depthAwareUpsampling={false} aoRadius={1.2} intensity={1.2} distanceFalloff={1} quality={isCoarsePointer ? "performance" : "low"} />
       ) : <></>}
       {/* The Lens. Before the glow, so that what it draws has some. */}
       <VisionLens few={isCoarsePointer || level === "low"} />

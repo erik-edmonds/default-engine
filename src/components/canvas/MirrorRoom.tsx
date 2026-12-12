@@ -17,16 +17,21 @@ import { roomLight, usePortalLive } from "@/helpers/portalLive"
 const FLOOR_SIZE = 80
 const SKY_RADIUS = 40
 
-/** The reflection, and the two copies of it that get blurred. */
-const MIRROR = { width: 1024, height: 640 }
-const BLUR = { width: 512, height: 320 }
+/** The reflection is drawn at the screen's own drawing size, up to this wide.
+ *
+ *  It was a fixed 1024 x 640, and that, not the blur, was the last of the
+ *  softness: at 1710 x 1073 on a 2x screen the floor stretched it more than
+ *  three times over. Multisampled, so its edges are smooth without a blur to
+ *  smooth them. */
+const MIRROR_MOST_WIDTH = 2048
+const MIRROR_SAMPLES = 4
 /** The blur, a round at a time: how many texels apart it looks, sideways and
- *  up and down. Wider sideways, as it is off a real floor at a low angle. The
- *  first round may not skip any, or the gaps show up as a comb. */
-const BLUR_ROUNDS = [
-  { across: 1, down: 0.6 },
-  { across: 1.5, down: 0.8 },
-]
+ *  up and down. Wider sideways, as it is off a real floor at a low angle. A
+ *  round under one texel apart cannot comb.
+ *
+ *  One light round, at the screen's own size: a polished floor rather than a
+ *  pane of glass, and no more than that. */
+const BLUR_ROUNDS = [{ across: 0.4, down: 0.3 }]
 /** From how far off the rounds are that wide. Further than this and they
  *  narrow, or the same smear is a bigger share of a smaller object. */
 const BLUR_FROM = 3.2
@@ -36,9 +41,16 @@ const BLUR_FROM = 3.2
  *  the same through the window as it does from inside. */
 const FOG = { strength: 0.05, above: 0.1, below: 0.075 }
 
-/** How bright the reflection is at the foot of the object, and how far up the
- *  object it has faded to about a third. */
-const REFLECTION = { strength: 0.8, fade: 0.8 }
+/** How much of the floor the reflection takes over at the foot of the object,
+ *  and how far up the object it has faded to about a third.
+ *
+ *  A metal floor rather than a lit one: under a model the floor's own colour
+ *  gives way to the reflection instead of the reflection being added on top
+ *  of it, which read as milky. TINT is how much of the room's colour the
+ *  reflection takes on, as polished metal does; SHEEN darkens the bare floor a
+ *  little, so the reflection has something to stand out against. */
+const REFLECTION = { strength: 0.95, fade: 1.6 }
+const METAL = { tint: 0.3, sheen: 0.18 }
 
 /** How much darker the painted floor is than the painted wall. */
 const FLOOR_SHADE = 0.72
@@ -178,15 +190,22 @@ const floorFragment = /* glsl */ `
     // whether the camera is inside or still out at the window.
     float along = max(vEye.z - vPlace.z, 0.05);
     float upIt = vEye.y * max((vEye.z - stands) / along - 1.0, 0.0);
-    vec3 seen = texture2DProj(reflection, vMirror).rgb;
+    // Alpha says where there is something to reflect at all: the target is
+    // cleared to nothing, and the models are opaque.
+    vec4 mirrored = texture2DProj(reflection, vMirror);
     float mist = mistAt(way.y);
-    seen *= ${REFLECTION.strength.toFixed(3)} * exp(-upIt / ${REFLECTION.fade.toFixed(3)});
+    float take = ${REFLECTION.strength.toFixed(3)} * exp(-upIt / ${REFLECTION.fade.toFixed(3)});
     // Far off, the reflection goes into the mist rather than ending at it.
-    seen *= 1.0 - ${MIST.swallows.toFixed(3)} * mist;
+    take *= 1.0 - ${MIST.swallows.toFixed(3)} * mist;
+    vec3 paint = painted();
+    vec3 hue = paint / max(max(paint.r, paint.g), max(paint.b, 0.001));
+    vec3 metal = mirrored.rgb / max(mirrored.a, 0.001) * mix(vec3(1.0), hue, ${METAL.tint.toFixed(3)});
     // The floor a shade under the wall, rising to the wall's own colour where
     // the mist lies, so the two meet without a step.
-    vec3 ground = misted(painted() * mix(${FLOOR_SHADE.toFixed(3)}, 1.0, mist), mist);
-    gl_FragColor = vec4(grained(ground + vec3(fogAt(way.y, -way.z)) + seen), lit);
+    vec3 ground = misted(paint * mix(${FLOOR_SHADE.toFixed(3)}, 1.0, mist), mist);
+    ground *= 1.0 - ${METAL.sheen.toFixed(3)} * (1.0 - mist);
+    vec3 floorColour = mix(ground, metal, clamp(mirrored.a * take, 0.0, 1.0));
+    gl_FragColor = vec4(grained(floorColour + vec3(fogAt(way.y, -way.z))), lit);
     #include <colorspace_fragment>
   }`
 
@@ -218,14 +237,15 @@ const up = new THREE.Vector3()
 const toEye = new THREE.Vector3()
 const look = new THREE.Vector3()
 const turn = new THREE.Matrix4()
+const screenSize = new THREE.Vector2()
 
 class Mirror {
   readonly group = new THREE.Group()
   private lit = { value: 0 }
   private matrix = { value: new THREE.Matrix4() }
-  private sharp = new THREE.WebGLRenderTarget(MIRROR.width, MIRROR.height, { type: THREE.HalfFloatType })
-  private across = new THREE.WebGLRenderTarget(BLUR.width, BLUR.height, { type: THREE.HalfFloatType, depthBuffer: false })
-  private soft = new THREE.WebGLRenderTarget(BLUR.width, BLUR.height, { type: THREE.HalfFloatType, depthBuffer: false })
+  private sharp = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: MIRROR_SAMPLES })
+  private across = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })
+  private soft = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })
   private camera = new THREE.PerspectiveCamera()
   private sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private floor: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
@@ -348,13 +368,22 @@ class Mirror {
     gl.toneMapping = THREE.NoToneMapping
     gl.setClearAlpha(0)
 
+    // The screen's own size, so the floor never has to stretch it.
+    gl.getDrawingBufferSize(screenSize)
+    const shrink = Math.min(1, MIRROR_MOST_WIDTH / Math.max(1, screenSize.x))
+    const width = Math.max(1, Math.round(screenSize.x * shrink))
+    const height = Math.max(1, Math.round(screenSize.y * shrink))
+    if (this.sharp.width !== width || this.sharp.height !== height) {
+      for (const target of [this.sharp, this.across, this.soft]) target.setSize(width, height)
+    }
+
     gl.setRenderTarget(this.sharp)
     gl.render(scene, under)
     const near = Math.min(1, BLUR_FROM / (toEye.length() - this.stands))
     let from = this.sharp
     for (const { across, down } of BLUR_ROUNDS) {
-      this.smear(gl, from, this.across, (across * near) / BLUR.width, 0)
-      this.smear(gl, this.across, this.soft, 0, (down * near) / BLUR.height)
+      this.smear(gl, from, this.across, (across * near) / width, 0)
+      this.smear(gl, this.across, this.soft, 0, (down * near) / height)
       from = this.soft
     }
 

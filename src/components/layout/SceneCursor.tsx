@@ -40,7 +40,7 @@ const TEXT_RECT_REFRESH_MS = 400
 // because the lit core is what makes it read as a lens rather than a sticker.
 const INK = "#12283a"
 const ACCENT = "#c2490d"
-/** The scene's props -- the guitar and the Poke Ball -- turn the cursor red. */
+/** The scene's props -- the guitar among them -- turn the cursor red. */
 const RED = "#b5231b"
 /** The camera hotspots turn it black. Near-black rather than pure #000, which
  *  goes flat and dead next to the scene's warm light. */

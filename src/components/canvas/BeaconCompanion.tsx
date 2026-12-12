@@ -15,7 +15,7 @@ import {
   opticsLandingEase,
 } from "@/config/optics"
 import { opticsPhaseAt, opticsRun } from "@/helpers/optics"
-import { frameHalfHeight } from "@/helpers/skyFrame"
+import { frameHalfHeight } from "@/helpers/cameraFrame"
 import { companionDrop, companionScale } from "@/helpers/stage"
 import { xrArmed, xrPriority } from "@/helpers/xr"
 

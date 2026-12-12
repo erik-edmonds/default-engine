@@ -17,7 +17,7 @@
 export type PortalHotspotId = "left-tree" | "upper"
 
 /** Which interior renders inside the portal's own scene. */
-export type PortalInteriorKind = "points" | "water" | "avatar" | "globe" | "minigame" | "vr" | "categories" | "empty"
+export type PortalInteriorKind = "points" | "avatar" | "globe" | "minigame" | "vr" | "categories" | "empty"
 
 export type PortalDestination =
   /** Entering offers a link out to another page. */
@@ -31,10 +31,8 @@ export type PortalDestination =
    *  them; the name of the one in front is the link. config/projects.ts
    *  PROJECT_CATEGORIES is the content. */
   | { kind: "categories" }
-  /** Entering shows nothing at all, because the interior IS the destination.
-   *
-   *  The shelved pool is the case: a link there would be telling you to go and
-   *  see the thing you are looking at. */
+  /** Entering shows nothing at all: the interior is the destination, or
+   *  there is nowhere to go on to yet. */
   | { kind: "none" }
 
 export interface PortalDefinition {
@@ -86,17 +84,9 @@ export const PORTALS: PortalDefinition[] = [
     hotspotId: "left-tree",
     title: "Projects",
     bg: "#000000",
-    // THE WATER IS SHELVED, NOT DELETED.
-    //
-    // `WaterInterior` and its whole subsystem (components/canvas/water/,
-    // FishSchool, config/pool.ts) stay in the tree and stay compiling; they
-    // are simply unreferenced now, exactly as `PointCloudInterior` has been.
-    // Changing this one line is the entire detachment, and putting it back is
-    // the entire restoration.
-    //
-    // What replaced it was a VR headset you could walk up to, and what
-    // replaces that is a turntable of the kinds of work -- the headset is now
-    // one of three, each the way on to its own kind.
+    // A turntable of the kinds of work, each the way on to its own kind. It
+    // replaced the underwater pool, and then a VR headset you could walk up
+    // to, which is now one of the models on it.
     interior: "categories",
     destination: { kind: "categories" },
   },

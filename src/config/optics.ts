@@ -298,6 +298,11 @@ export const OPTICS_COMPANION_DISTANCE = 3.4
  *  and leaves roughly a tenth of the screen's height below it -- clear of the
  *  journey rail and the chrome row, both of which sit at z-10. */
 export const OPTICS_COMPANION_DROP = 0.72
+/** The same on a portrait frame, where 0.72 lands it behind the name in the
+ *  bottom-left corner. 0.48 puts its centre about three quarters of the way
+ *  down a 393x852 phone, clear above the name block. The rail it used to
+ *  clear is gone on a phone. */
+export const OPTICS_COMPANION_DROP_PORTRAIT = 0.48
 /** The same at Contact, where the links are lower down the screen than
  *  anything else in the scene and the beacon has to clear them. A wide frame
  *  needs it lower still, and smaller: the stone fills more of it, and looking

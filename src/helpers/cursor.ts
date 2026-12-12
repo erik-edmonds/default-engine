@@ -251,6 +251,35 @@ export const pointerState = {
   seen: false,
 }
 
+/** Where the pointer is BEFORE the scene starts.
+ *
+ *  SceneCursor is what keeps pointerState up to date, and it only mounts once
+ *  ENTER has been pressed. So on the first frame of the scene `seen` was false
+ *  whatever the mouse had been doing on the loading screen, and the lens grew
+ *  over Erik in the middle of the screen, jumping to the cursor only once the
+ *  mouse moved again. This listens from page load until SceneCursor takes
+ *  over, writing only where the pointer is and whether it is in the window:
+ *  the speed and the text hit test stay SceneCursor's, which works out speed
+ *  from the gap between the last position and the next and must not find it
+ *  already written. Returns the unsubscribe. */
+export function trackPointer() {
+  const capture = { capture: true, passive: true } as const
+  const onMove = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return
+    pointerState.x = event.clientX
+    pointerState.y = event.clientY
+    pointerState.inWindow = true
+    pointerState.seen = true
+  }
+  const onLeave = () => { pointerState.inWindow = false }
+  window.addEventListener("pointermove", onMove, capture)
+  document.addEventListener("pointerleave", onLeave, capture)
+  return () => {
+    window.removeEventListener("pointermove", onMove, capture)
+    document.removeEventListener("pointerleave", onLeave, capture)
+  }
+}
+
 // Which artwork is on screen. Published by the driver and consumed by React in
 // SceneCursor, rather than by CSS toggling `display` on always-present nodes.
 //

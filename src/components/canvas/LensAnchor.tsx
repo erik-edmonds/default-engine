@@ -7,7 +7,7 @@ import { useFrame, useThree } from "@react-three/fiber"
 import { LENS_PANEL_CLEARANCE } from "@/config/lens"
 import { lensNode, useLensPanel } from "@/helpers/lensPanel"
 import { opticsRun } from "@/helpers/optics"
-import { skyFrame } from "@/helpers/skyFrame"
+import { cameraFrame } from "@/helpers/cameraFrame"
 import { companionScale } from "@/helpers/stage"
 
 /** How close to the edge the orb may sit and still carry the panel.
@@ -97,11 +97,11 @@ export function LensAnchor() {
     // that carries it, so that scale is its world radius wherever
     // the panel can be open. frameHalfHeight(d) is d * tanV, so the radius as
     // a share of the half-frame is scale / (d * tanV), and half the canvas is
-    // what that share is of. `skyFrame` is republished every frame by
+    // what that share is of. `cameraFrame` is republished every frame by
     // CameraController and carries the PORTRAIT FOV when portrait is in
     // force, which a constant computed from ISLAND_FOV_Y would not.
     const distance = camera.position.distanceTo(opticsRun.beacon)
-    const halfHeight = distance * skyFrame.tanV
+    const halfHeight = distance * cameraFrame.tanV
     const radius = halfHeight > 0 ? (companionScale() / halfHeight) * (size.height / 2) : 0
     const clear = radius + LENS_PANEL_CLEARANCE
 

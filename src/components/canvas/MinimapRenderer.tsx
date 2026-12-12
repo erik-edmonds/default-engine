@@ -4,7 +4,7 @@ import { useRef } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 
 import { angleDelta, mapHeading, worldToMap } from "@/config/minimap"
-import { getMinimapHeadingFocus, getMinimapPoints, publishMinimapHeading } from "@/helpers/minimap"
+import { getMinimapPoints, publishMinimapHeading } from "@/helpers/minimap"
 
 // This file used to hold MinimapRenderer as well: 250 lines that photographed
 // the island into a 512-square render target once per session, hiding every
@@ -46,10 +46,9 @@ export function MinimapMarker() {
   const published = useRef(0)
 
   useFrame((_state, delta) => {
-    // A hovered destination in the expanded map takes over, so the island
-    // turns to show that viewpoint. It runs through the same damping as the
-    // visitor's own bearing, which is what makes it a swing rather than a cut.
-    const target = getMinimapHeadingFocus() ?? mapHeading(camera.position.x, camera.position.z)
+    // The visitor's own bearing, and nothing else: the map shows where you
+    // are, seen from where you stand.
+    const target = mapHeading(camera.position.x, camera.position.z)
 
     // First frame snaps; after that it eases. Starting from 0 would spin the
     // map from its old fixed bearing to wherever you actually are, once, on

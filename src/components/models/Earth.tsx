@@ -61,6 +61,5 @@ export function Earth(props: ThreeElements['group']) {
 // cold load of the island with no globe anywhere in the scene.
 //
 // Restoring the globe does not need this line back: drei's useGLTF suspends on
-// its own inside the Canvas's boundary, which is how WaterInterior's models
-// already load. Put it back only if the globe returns AND the suspense pause
+// its own inside the Canvas's boundary. Put it back only if the globe returns AND the suspense pause
 // on opening the portal is measurably worse than the cost of the early fetch.

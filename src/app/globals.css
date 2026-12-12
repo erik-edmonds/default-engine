@@ -29,7 +29,7 @@
 }
 
 /* Every page here is a single full-viewport scene -- nothing is meant to
-   scroll natively (the sky journey reads the wheel itself instead). Without
+   scroll natively except the touch journey's spacer. Without
    this, a trackpad's elastic overscroll can still bounce the whole page on
    wheel input even when nothing on it actually overflows. */
 html,
@@ -117,7 +117,8 @@ body {
   }
 }
 
-/* JourneyRail -- where you are in the scroll journey, on touch.
+/* JourneyRail -- the keyboard's way between the four destinations on desktop
+   (see .keyboard-rail). It was the phone's too, until scrolling took over.
 
    Deliberately quiet. An earlier version used the scene's glass language --
    blurred discs with hairline borders, every stop drawn at the same weight --
@@ -132,13 +133,8 @@ body {
       flow made each stop ~91px wide centred on a track pinned 20px from the
       screen edge, which put half of every dot off-screen at every viewport
       width -- the stage clips, so the dots simply vanished.
-   2. Labels float INWARD, away from the edge the rail is pinned to: left of
-      the dot on the vertical rail, above it on the horizontal one, with the
-      end labels anchored inward so they cannot hang off a narrow screen.
-
-   The two orientations are a real change of shape, not a scale: up the right
-   edge where there is height to spend, along the bottom edge on a landscape
-   phone where there is not. */
+   2. Labels float INWARD, to the left of the dot, away from the edge the rail
+      is pinned to. */
 .journey-rail {
   position: absolute;
   z-index: 10;
@@ -269,57 +265,50 @@ body {
   translate: 5px 0;
 }
 
-/* --- horizontal: along the bottom edge ------------------------------- */
-.journey-rail[data-horizontal="true"] {
-  left: 50%;
-  transform: translateX(-50%);
-  /* Same clearance argument as the vertical rail's `right`, on the axis the
-     44px target overflows here. */
-  bottom: calc(1.5rem + var(--safe-bottom));
-  width: min(62vw, 420px);
-  height: var(--mark);
-}
-.journey-rail[data-horizontal="true"] .journey-rail-track {
-  top: 50%;
-  transform: translateY(-50%);
-  left: 0;
-  right: 0;
-  height: var(--rail-thickness);
-}
-.journey-rail[data-horizontal="true"] .journey-rail-fill {
-  height: 100%;
-}
-.journey-rail[data-horizontal="true"] .journey-rail-stop {
-  top: 50%;
-  transform: translate(-50%, -50%);
-}
-/* The label sits above the dot rather than beside it -- beside it, four
-   stops' worth of text would overlap on a 420px track. */
-.journey-rail[data-horizontal="true"] .journey-rail-label {
-  bottom: calc(50% + var(--mark) / 2 + 9px);
-  left: 50%;
-  transform: translateX(-50%);
-  translate: 0 4px;
-}
-/* The end labels are wider than their 44px button and centred on it, so at
-   the ends of the track they would reach past the screen. Anchor them to the
-   inside edge of their own button instead. */
-.journey-rail[data-horizontal="true"] .journey-rail-stop:first-of-type .journey-rail-label {
-  left: 0;
-  transform: none;
-}
-.journey-rail[data-horizontal="true"] .journey-rail-stop:last-of-type .journey-rail-label {
-  left: auto;
-  right: 0;
-  transform: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .journey-rail,
   .journey-rail-mark,
   .journey-rail-label {
     transition-duration: 0.01ms;
   }
+}
+
+/* ScrollHint -- two chevrons, bottom right on a phone, while the page is
+   still. Out quickly when a scroll starts; back slowly once it settles. */
+.scroll-hint {
+  position: absolute;
+  z-index: 10;
+  color: #fff;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5));
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 300ms ease;
+}
+/* Inside the name's box, which sits 2.5rem in from the left: this puts it
+   centred on the screen, a little above the name. */
+.scroll-hint[data-place="above-name"] {
+  bottom: calc(100% + 2rem);
+  left: calc(50vw - 2.5rem - var(--safe-left));
+}
+/* A landscape phone, where the name has moved up beside the home button. */
+.scroll-hint[data-place="foot"] {
+  position: fixed;
+  bottom: calc(1rem + var(--safe-bottom));
+  left: 50%;
+}
+.scroll-hint[data-shown="true"] {
+  opacity: 1;
+  transition-duration: 450ms;
+}
+.scroll-hint svg { display: block; animation: scroll-hint-rise 1.8s ease-in-out infinite }
+.scroll-hint-far { opacity: 0.55 }
+@keyframes scroll-hint-rise {
+  0%, 100% { transform: translateY(2px) }
+  50% { transform: translateY(-4px) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-hint svg { animation: none }
 }
 
 /* SoundToggle's equalizer bars -- bounce independently (per-bar duration/
@@ -518,11 +507,10 @@ a.portal-word:focus-visible {
   --sheet-ink: #1d1b18;
   --sheet-accent: #b4500f;
   position: fixed;
-  inset: 14px 0 0;
+  inset: 0;
   z-index: 41;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 28px 28px 0 0;
   background: #f2ede3;
   color: var(--sheet-ink);
   will-change: transform;
@@ -770,25 +758,6 @@ html.custom-cursor * {
 .vision-name.is-short::before { content: none }
 .vision-name.is-short p { margin: 0; font-size: 0.95rem }
 
-.vision-button {
-  height: 52px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 16px;
-  background: #ffffff;
-  color: #1a2230;
-  font-size: 15px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 2px 10px rgba(8, 12, 20, 0.25);
-}
-.vision-button[aria-pressed="true"] { background: #0b1b25; color: #6fd0ff; box-shadow: inset 0 0 0 1px #24516b }
-@media (max-width: 639px), (max-height: 500px) {
-  .vision-button { width: 52px; padding: 0; justify-content: center }
-  .vision-button span { display: none }
-}
-
 .vision-handle {
   position: fixed;
   z-index: 10;
@@ -1009,45 +978,36 @@ html[data-keyboard="true"] .keyboard-rail {
    giant orange disc across the corner of the map. */
 .minimap-face > canvas { width: 100%; height: 100%; display: block }
 
-/* The destinations: four corners round each, the way the Lens marks what it
-   sees, rather than the round dots they were. Divs positioned every frame by
-   MinimapMarker, because the map turns.
+/* The destinations, as dots. They were four corners round each, the way the
+   Lens marks what it sees, and at the menu's size those frames were bigger
+   than the rocks they marked; the dots sit on them. Divs positioned every
+   frame by MinimapMarker, because the map turns.
 
    COUNTER-SCALED. These sit inside the map, which is scaled down into the
-   corner, so without it a 26px frame is drawn at 8px there. Scaling about the
+   corner, so without it a 10px dot is drawn at 3px there. Scaling about the
    element's own centre keeps it on the point `margin: -size/2` put it on. See
    MinimapStage.tsx. */
 .minimap-stop {
-  --corner: rgba(255, 255, 255, 0.92);
-  --arm: 7px;
-  --line: 1.5px;
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 26px;
-  height: 26px;
-  margin: -13px 0 0 -13px;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: #0b1a24;
+  border: 1.5px solid #ffffff;
   pointer-events: none;
-  background:
-    linear-gradient(var(--corner), var(--corner)) left top / var(--arm) var(--line),
-    linear-gradient(var(--corner), var(--corner)) left top / var(--line) var(--arm),
-    linear-gradient(var(--corner), var(--corner)) right top / var(--arm) var(--line),
-    linear-gradient(var(--corner), var(--corner)) right top / var(--line) var(--arm),
-    linear-gradient(var(--corner), var(--corner)) left bottom / var(--arm) var(--line),
-    linear-gradient(var(--corner), var(--corner)) left bottom / var(--line) var(--arm),
-    linear-gradient(var(--corner), var(--corner)) right bottom / var(--arm) var(--line),
-    linear-gradient(var(--corner), var(--corner)) right bottom / var(--line) var(--arm);
-  background-repeat: no-repeat;
-  filter: drop-shadow(0 0 1.5px rgba(4, 10, 16, 0.85));
   transform: scale(var(--map-counter, 1));
-  transition: transform 160ms ease;
+  transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
 }
-/* Where you are, lit. */
-.minimap-stop[data-here="true"] { --corner: #ff8a3d; --line: 2px }
-/* Pointed at, from the list or from the map's own hit target: both report
-   through the same `activeStop`, so the two cannot disagree. */
-.minimap-stop[data-active="true"] { transform: scale(calc(1.3 * var(--map-counter, 1))) }
-.minimap-stop[data-active="true"]:not([data-here="true"]) { --corner: #ffffff; --line: 2px }
+/* Where you are, lit. The only one: the map turns to it and names it, and
+   nothing else on it moves or lights. */
+.minimap-stop[data-here="true"] {
+  background: #d25a1a;
+  transform: scale(calc(1.4 * var(--map-counter, 1)));
+  box-shadow: 0 0 0 4px rgba(210, 90, 26, 0.3);
+}
 /* Its name over it, once the map is big enough to read one. */
 .minimap-stop-name {
   position: absolute;
@@ -1064,28 +1024,7 @@ html[data-keyboard="true"] .keyboard-rail {
   opacity: 0;
   transition: opacity 200ms ease;
 }
-.minimap-stage[data-open="true"] .minimap-stop-name { opacity: 0.85 }
-.minimap-stop[data-active="true"] .minimap-stop-name,
-.minimap-stop[data-here="true"] .minimap-stop-name { opacity: 1 }
-
-/* Clickable destinations, overlay only. Transparent hit targets sized for a
-   pointer rather than drawn dots -- the dots are already in the SVG, and a
-   44px target on a 10px mark is the difference between a map you can use and
-   one you have to aim at. */
-.minimap-hits { position: absolute; inset: 0 }
-.minimap-hit {
-  position: absolute;
-  width: 44px;
-  height: 44px;
-  margin: -22px 0 0 -22px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-  transform: scale(var(--map-counter, 1));
-}
-.minimap-hit:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px }
+.minimap-stage[data-open="true"] .minimap-stop[data-here="true"] .minimap-stop-name { opacity: 1 }
 
 /* --- the expanded view ---
    The stage, the slot and the map itself are defined further up, with the
@@ -1139,8 +1078,7 @@ html[data-keyboard="true"] .keyboard-rail {
   cursor: pointer;
   transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
 }
-.minimap-name:hover,
-.minimap-name[data-active="true"] { color: #fff; background: rgba(255, 255, 255, 0.06); border-left-color: #d25a1a }
+.minimap-name:hover { color: #fff; background: rgba(255, 255, 255, 0.06); border-left-color: #d25a1a }
 .minimap-name:focus-visible { outline: 2px solid #fff; outline-offset: -2px }
 .minimap-name[aria-current="true"] { color: #ffb37a; border-left-color: #d25a1a }
 .minimap-name-index {
@@ -1183,13 +1121,15 @@ html[data-keyboard="true"] .keyboard-rail {
 
 .atlas-more {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 10px;
+  gap: 0 10px;
   padding-left: 14px;
   color: rgba(255, 255, 255, 0.4);
 }
 .atlas-more button {
   padding: 8px 0;
+  white-space: nowrap;
   border: 0;
   background: transparent;
   color: rgba(255, 255, 255, 0.78);
@@ -1246,26 +1186,6 @@ html[data-keyboard="true"] .keyboard-rail {
 .atlas-guide dt { font-weight: 700; color: #fff }
 .atlas-guide dd { margin: 0; color: rgba(255, 255, 255, 0.72) }
 
-.atlas-found { margin: 0; padding: 0; list-style: none }
-.atlas-found li { padding: 13px 0; border-top: 1px solid rgba(255, 255, 255, 0.1) }
-.atlas-found li:first-child { border-top: 0; padding-top: 0 }
-.atlas-found-head { display: flex; align-items: baseline; gap: 10px; color: #fff }
-.atlas-found-head strong { font-size: 0.95rem; font-weight: 700 }
-.atlas-found li[data-found="false"] strong { color: rgba(255, 255, 255, 0.42) }
-.atlas-found-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.5);
-}
-.atlas-found li[data-found="true"] .atlas-found-count { color: #ff8a3d }
-.atlas-found p { margin: 5px 0 0; font-size: 0.82rem; line-height: 1.5; color: rgba(255, 255, 255, 0.58) }
-.atlas-found-bar { height: 2px; margin-top: 9px; background: rgba(255, 255, 255, 0.14) }
-.atlas-found-bar > div { height: 100%; background: #fff }
-
 /* The switches along the foot. */
 .atlas-bar {
   position: fixed;
@@ -1304,26 +1224,10 @@ html[data-keyboard="true"] .keyboard-rail {
 }
 .atlas-toggle[aria-checked="true"] { background: #fff; border-color: #fff; color: #0c0c0c }
 .atlas-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
-.atlas-found-button {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-left: auto;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: #fff;
-  cursor: pointer;
-}
-.atlas-found-total {
-  font-family: var(--font-bricolage), var(--font-nunito), sans-serif;
-  font-size: 1.35rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.atlas-found-button:hover .atlas-found-total,
-.atlas-found-button[aria-pressed="true"] .atlas-found-total { color: #ff8a3d }
-.atlas-found-button:focus-visible { outline: 2px solid #fff; outline-offset: 4px }
+/* Machine view: does something rather than switching something, so it is a
+   bordered button like the Lens switch without ever being filled in. */
+.atlas-action { white-space: nowrap }
+.atlas-action:hover { color: #fff; border-color: #d25a1a }
 
 
 .minimap-close {
@@ -1353,7 +1257,12 @@ html[data-keyboard="true"] .keyboard-rail {
 /* A phone, or any narrow window: the map, then the destinations, then the
    switches, one under another and scrolled as one page. */
 @media (max-width: 760px) {
-  .minimap-stage[data-open="true"] {
+  /* The stacked layout holds on the way out as well as in. It used to apply
+     only while open, so the moment Close was pressed the stage dropped back to
+     the centred layout above, and the map and the names jumped up the screen
+     while they were fading. A phone has no corner to go back to anyway. */
+  .minimap-stage[data-open="true"],
+  .minimap-stage[data-corner="false"] {
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -1361,30 +1270,45 @@ html[data-keyboard="true"] .keyboard-rail {
     overscroll-behavior: contain;
     padding: calc(4.25rem + var(--safe-top, 0px)) calc(1.25rem + var(--safe-right, 0px)) 0 calc(1.25rem + var(--safe-left, 0px));
   }
-  .minimap-stage[data-open="true"] .minimap-scrim { position: fixed }
+  .minimap-stage[data-open="true"] .minimap-scrim,
+  .minimap-stage[data-corner="false"] .minimap-scrim { position: fixed }
   .minimap-stage-panel { flex-direction: column; align-items: stretch; gap: 14px; flex: 0 0 auto }
-  .minimap-stage-map { flex: 0 0 auto; width: min(100%, 58vh); align-self: center }
-  /* The list right under the map names them all; on a map this small the
-     names over it would only pile up. Only where you are, and what is
-     pointed at. */
-  .minimap-stage[data-open="true"] .minimap-stop-name { opacity: 0 }
-  .minimap-stage[data-open="true"] .minimap-stop[data-here="true"] .minimap-stop-name,
-  .minimap-stage[data-open="true"] .minimap-stop[data-active="true"] .minimap-stop-name { opacity: 1 }
-  .atlas-side { max-height: none }
+  /* The map is square and the island sits in its upper part, so the bottom
+     sixth of it is empty: the names come up into that, under a rule. */
+  .minimap-stage-map {
+    flex: 0 0 auto;
+    width: min(100%, 58vh);
+    align-self: center;
+    margin-bottom: calc(min(100%, 58vh) * -0.17);
+  }
+  /* The same full-width rule as the one over the switches. */
+  .atlas-side {
+    position: relative;
+    max-height: none;
+    margin: 0 calc(-1.25rem - var(--safe-right, 0px)) 0 calc(-1.25rem - var(--safe-left, 0px));
+    padding: 14px calc(1.25rem + var(--safe-right, 0px)) 0 calc(1.25rem + var(--safe-left, 0px));
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
   .minimap-names { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px }
   .minimap-name { padding: 10px 8px }
   .minimap-name-label { font-size: 1.15rem }
-  .atlas-more { padding-left: 8px }
+  .atlas-more { justify-content: center; padding-left: 0 }
   .atlas-guide > div { grid-template-columns: 1fr }
   .atlas-bar {
     position: relative;
     flex: 0 0 auto;
-    gap: 14px 24px;
+    gap: 14px 14px;
     margin: 18px calc(-1.25rem - var(--safe-right, 0px)) 0 calc(-1.25rem - var(--safe-left, 0px));
     padding-left: calc(1.25rem + var(--safe-left, 0px));
     padding-right: calc(1.25rem + var(--safe-right, 0px));
   }
-  .atlas-found-button { margin-left: 0 }
+  .atlas-setting { gap: 10px }
+  /* Sound, Lens and Machine view on one line at 375px and up: a little less
+     tracking and padding than the desktop bar has room for. */
+  .atlas-bar .atlas-setting-name,
+  .atlas-bar .atlas-toggle { letter-spacing: 0.09em }
+  .atlas-toggle { min-width: 48px; padding: 7px 10px }
+  .atlas-action { margin-left: auto }
   /* Quality's four choices take a row of their own, shared out evenly. */
   .atlas-setting:has(.atlas-choices) { flex-wrap: wrap; flex-basis: 100%; gap: 8px }
   .atlas-choices { flex: 1 1 100% }
@@ -1406,92 +1330,6 @@ html[data-keyboard="true"] .keyboard-rail {
      scrim is worse than a fade for everyone. */
   .minimap-stage-map { transition: opacity 260ms ease }
 }
-
-/* --- the sky journey's editorial blocks ---------------------------------- */
-/*
- * NOTHING HERE ANY MORE, ON PURPOSE.
- *
- * These blocks were once DOM, positioned in the scene by drei's Html. They
- * are now painted into a canvas texture and hung on a plane in the corridor
- * (SkyCaptionBillboard), because an Html overlay composites outside the
- * postprocessing pass and so could never be occluded by the subject flying in
- * front of it -- and being part of the scene is the whole point of them.
- *
- * The consequence for this file: the type is specified in the canvas paint,
- * in device pixels, and a second copy of the sizes here would be a second
- * source of truth that no longer renders anything. The four rules that used
- * to live here -- .sky-caption-block/-eyebrow/-heading/-body -- were dead
- * from the day the billboard landed, and one of them had already drifted: it
- * still said `width: 520px` after CAPTION_CSS_WIDTH came down to 360.
- *
- * The only caption markup left in the DOM is the screen-reader live region
- * (.sky-caption-sr, styled by .sr-only), which carries no visual type.
- */
-
-
-/* --- the sky journey's contact links -------------------------------------- */
-/*
- * The only interactive thing in the paper world. Positioned entirely from
- * script (see components/layout/SkyContact): the transform and width are
- * written each frame from the box the 3D block of words reports, so nothing
- * here may set either.
- */
-.sky-contact {
-  position: fixed;
-  top: 0;
-  left: 0;
-  display: flex;
-  flex-wrap: wrap;
-  /* Centred under the block, which is itself centred on the flight axis.
-     The width written from script is the block's own, so this lines the
-     links up with the middle of the type rather than with its left edge. */
-  justify-content: center;
-  gap: 10px;
-  /* Until the journey arrives this is inert in every sense: not drawn, not
-     clickable, not tabbable (tabIndex is handled in the component). */
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 520ms ease;
-  z-index: 6;
-}
-
-.sky-contact[data-shown="true"] {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.sky-contact-link {
-  font-family: var(--font-nunito), system-ui, sans-serif;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #fff;
-  text-decoration: none;
-  padding: 9px 18px;
-  /* A cut-paper chip rather than a web button: a hairline edge and a wash of
-     the card behind it. SQUARE, and no blur -- the pill shape and the
-     frosting were the house style this round retired. */
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  background: rgba(10, 14, 22, 0.42);
-  text-shadow: 0 1px 8px rgba(24, 32, 46, 0.5);
-  transition: background 200ms ease, border-color 200ms ease, transform 200ms ease;
-}
-
-.sky-contact-link:hover,
-.sky-contact-link:focus-visible {
-  background: rgba(36, 52, 74, 0.52);
-  border-color: rgba(255, 255, 255, 0.9);
-  transform: translateY(-1px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sky-contact { transition: none }
-  .sky-contact-link { transition: none }
-  .sky-contact-link:hover,
-  .sky-contact-link:focus-visible { transform: none }
-}
-
-
 
 /* ---------------------------------------------------------------------------
    The pins on the globe in the Gallery portal.
@@ -1671,23 +1509,6 @@ html[data-keyboard="true"] .keyboard-rail {
 
 .site-menu-bars { display: grid; gap: 4px; width: 20px }
 .site-menu-bars span { display: block; height: 2px; background: #1a2230 }
-
-.site-menu-badge {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  font-weight: 700;
-  color: #fff;
-  background: #d25a1a;
-  border-radius: 10px;
-  box-shadow: 0 1px 4px rgba(8, 12, 20, 0.4);
-}
 
 /* --- the toast ----------------------------------------------------------- */
 .achievement-toast {

@@ -22,10 +22,6 @@
     - [ ] Animations to create
         - [ ] Idle base avatar
         - [ ] Spin base avatar
-        - [ ] Walking scuba avatar
-        - [ ] Jumping scuba avatar
-        - [ ] Flying up dragonite avatar
-        - [ ] Floating in air dragonite avatar
 
 # Splash
 - [x] Logo, that fills with color on percentage loaded
@@ -43,20 +39,10 @@
         - [x] Joystick used now
     - [x] Functionality needed
 - [x] fix music
-- [x] scroll/click up to transform to sky, turn to dragonite suit and fly up. Travel stuff
-    - [x] Camera doesn't align properly when going up and not at home position
-        - [x] On any position, on arrow up/down: 
-            - [x] Should camera return to home position then transition
-    - [x] On click, pokeball animation
-        - [x] Pokeball opens up 
-        - [x] White light like pokemon coming out of ball
-        - [x] Avatar disappears behind white like
-        - [x] Dragonite appears as well, so when white light is gone, Dragonite is left 
-- [x] scroll/click down to go in water, turn to scuba and jump into water. Dive into y experiences
 - [x] Add Dots over iteractive items
     - [x] On hover, have the outer ring pulse
     - [x] On hover, change color - 
-    - [x] Add multiple dots on island and sky scene that the camera can move to?
+    - [x] Add multiple dots on the island that the camera can move to?
     - [x] On rain from clouds, make screen appear wet as well
         - [x] Need to improve this some though, it shows up, but it's not transparent like rain.
             - SEE: https://jordan-breton.com/
@@ -66,17 +52,12 @@
 
 # Fix Lighting
 - [x] Add ambient occlusion
-- [x] clouds in sky scene has no lights
 - [x] on night the island looks too bright. It doesn't look like natural lighting
 - [x] during day there is a strong glare on the lake to the right side
 - [x] evening is pretty good, but the background needs to be improved
 
 # About 
 - [x] Add lens flare in morning or evening
-- [ ] Paper scene
-    - [x] Paper clouds on a string
-    - [x] Cardboard background
-        - [ ] Cardboard cutouts that drop down for my about me parts
 
 # Portfolio
 - [x] Connect to homepage. This should be a single page app

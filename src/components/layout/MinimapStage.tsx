@@ -7,16 +7,12 @@ import type { JourneyStopId } from "@/config/journey"
 import { MINIMAP_STOPS, MinimapFace } from "@/components/layout/Minimap"
 import {
   AboutPanel,
-  FoundPanel,
   GuidePanel,
   LensSwitch,
   PANEL_TITLES,
   QualitySwitch,
   type AtlasPanel,
 } from "@/components/layout/AtlasPanels"
-import { mapHeading } from "@/config/minimap"
-import { useAchievementCount } from "@/helpers/achievements"
-import { setMinimapHeadingFocus } from "@/helpers/minimap"
 import { prefersReducedMotion, tweenDuration } from "@/helpers/motion"
 import type { TimeOfDay } from "@/components/canvas/environmentPresets"
 
@@ -32,10 +28,10 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], [tabi
  *  They were two overlays reached from two corners -- a map that grew out of
  *  the bottom right, and a tabbed menu with a 3D object beside each tab -- and
  *  each felt like half of something. Now the menu button and the corner map
- *  both open this: the island on the left, turning to face whatever is pointed
- *  at; the destinations on the right, with About and How to under them; and
- *  the switches along the foot. About, How to and the achievements take over
- *  the right-hand column when opened, with a way back.
+ *  both open this: the island on the left, turned to your point of view; the
+ *  destinations on the right, with About and How to under them; and the
+ *  switches along the foot. About and How to take over the right-hand column
+ *  when opened, with a way back.
  *
  *  On a phone there is no corner map. The Atlas is the same thing stacked, and
  *  its island renderer is only built while it is open.
@@ -88,9 +84,10 @@ export function MinimapStage({
   onPick,
   phase = "day",
   soundToggle,
+  onMachineView,
 }: {
   open: boolean
-  /** The corner map hides during the sky sequence and inside a portal. */
+  /** The corner map hides inside a portal. */
   visible: boolean
   /** Whether there is a corner map to grow out of. False on a phone. */
   corner: boolean
@@ -101,6 +98,9 @@ export function MinimapStage({
   onPick: (id: JourneyStopId) => void
   phase?: TimeOfDay
   soundToggle: React.ReactNode
+  /** Given where the machine view can be had once the menu has gone: closes
+   *  the menu and floods the screen with it. */
+  onMachineView?: () => void
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLDivElement>(null)
@@ -108,9 +108,7 @@ export function MinimapStage({
   const mapRef = useRef<HTMLDivElement>(null)
   const sideRef = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
-  const [hovered, setHovered] = useState<JourneyStopId | null>(null)
   const [panel, setPanel] = useState<AtlasPanel | null>(null)
-  const { found, total } = useAchievementCount()
 
   // Shut is shut: it opens again on the destinations, not on whatever was
   // being read last time.
@@ -129,17 +127,6 @@ export function MinimapStage({
     return () => clearTimeout(timer)
   }, [lingering])
   const live = corner || open || lingering
-
-  /** Pointing at a destination turns the island to show it from THAT
-   *  viewpoint -- a preview of where you are about to go, through the same
-   *  damping the visitor's own bearing uses. */
-  const hover = useCallback((id: JourneyStopId | null) => {
-    setHovered(id)
-    const stop = id ? MINIMAP_STOPS.find((s) => s.id === id) : null
-    setMinimapHeadingFocus(stop ? mapHeading(stop.x, stop.z) : null)
-  }, [])
-
-  useEffect(() => () => setMinimapHeadingFocus(null), [])
 
   /** Where the corner is, relative to where the map is laid out.
    *
@@ -327,19 +314,9 @@ export function MinimapStage({
           ref={mapRef}
           style={corner ? { opacity: open || visible ? 1 : 0, pointerEvents: open || visible ? "auto" : "none" } : undefined}
         >
-          <MinimapFace
-            interactive={open}
-            labels={labels}
-            onPick={onPick}
-            phase={phase}
-            activeStop={hovered}
-            currentStop={currentStop}
-            onHoverStop={hover}
-            live={live}
-          />
-          {/* The whole map is the button while it is closed. An overlay rather
-              than a wrapping <button>, because when open the map's own hit
-              targets have to receive the clicks instead. */}
+          <MinimapFace labels={labels} phase={phase} currentStop={currentStop} live={live} />
+          {/* The whole map is the button while it is closed. Open, it is only
+              something to look at. */}
           {corner && !open && (
             <button
               type="button"
@@ -359,12 +336,9 @@ export function MinimapStage({
                   Back
                 </button>
               </div>
-              {/* data-lenis-prevent: this scrolls on its own, and the
-                  journey's Lenis instance drives the document. */}
-              <div className="atlas-panel-body" data-lenis-prevent>
+              <div className="atlas-panel-body">
                 {panel === "about" && <AboutPanel />}
                 {panel === "guide" && <GuidePanel />}
-                {panel === "found" && <FoundPanel />}
               </div>
             </section>
           ) : (
@@ -379,12 +353,7 @@ export function MinimapStage({
                     // removed: it is the answer to "where am I", which is half
                     // of what this is for.
                     aria-current={stop.id === currentStop ? "true" : undefined}
-                    data-active={stop.id === hovered ? "true" : undefined}
                     onClick={() => onPick(stop.id)}
-                    onPointerEnter={() => hover(stop.id)}
-                    onPointerLeave={() => hover(null)}
-                    onFocus={() => hover(stop.id)}
-                    onBlur={() => hover(null)}
                   >
                     <span className="minimap-name-index">{String(i + 1).padStart(2, "0")}</span>
                     <span className="minimap-name-label">{labels[stop.id] ?? stop.id}</span>
@@ -401,22 +370,26 @@ export function MinimapStage({
         </div>
       </div>
 
+      {/* Sound, the Lens and the machine view share a line; Quality's four
+          choices take the next one on a phone. */}
       <div className="atlas-bar" ref={barRef} inert={!open}>
         <div className="atlas-setting">
           <span className="atlas-setting-name">Sound</span>
           {soundToggle}
         </div>
-        <QualitySwitch />
         <LensSwitch />
-        <button
-          type="button"
-          className="atlas-found-button"
-          aria-pressed={panel === "found"}
-          onClick={() => setPanel(panel === "found" ? null : "found")}
-        >
-          <span className="atlas-setting-name">Found</span>
-          <span className="atlas-found-total">{found}/{total}</span>
-        </button>
+        {onMachineView && (
+          <button
+            type="button"
+            className="atlas-toggle atlas-action"
+            aria-keyshortcuts="V"
+            title="Machine view (V)"
+            onClick={onMachineView}
+          >
+            Machine view
+          </button>
+        )}
+        <QualitySwitch />
       </div>
 
       {open && (

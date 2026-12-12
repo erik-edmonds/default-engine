@@ -146,9 +146,8 @@ export const opticsRun = {
     return true
   },
 
-  /** Hard stop, with no flight home. For a portal opening or the sky journey
-   *  beginning underneath a run -- both take the camera, and two owners is one
-   *  too many. The beacon keeps its anchor; only the sequence ends. */
+  /** Hard stop, with no flight home. For a portal opening underneath a run,
+   *  which takes the camera, and two owners is one too many. The beacon keeps its anchor; only the sequence ends. */
   abort() {
     opticsRun.t = -1
   },

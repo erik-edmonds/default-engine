@@ -59,25 +59,6 @@ export function getMinimapHeading() {
   return heading
 }
 
-/** A heading to hold instead of the visitor's own, while one is set.
- *
- *  Hovering a destination in the expanded map swings the island round to show
- *  it from THAT viewpoint -- a preview of where you are about to go. Written
- *  here rather than passed down because the thing that damps the heading lives
- *  in the island's canvas and the thing that knows what is hovered is a DOM
- *  list; this is the seam between them.
- *
- *  Null means "follow the visitor", which is what clears on mouse-out. */
-let focus: number | null = null
-
-export function setMinimapHeadingFocus(next: number | null) {
-  focus = next
-}
-
-export function getMinimapHeadingFocus() {
-  return focus
-}
-
 /** The mini canvas renders on demand, so it has to be told when to draw. */
 export function subscribeMinimapHeading(fn: HeadingListener) {
   headingListeners.add(fn)

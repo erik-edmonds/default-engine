@@ -178,7 +178,7 @@ const FRAMING = {
 export default function NotFound() {
   // THE SHAPE OF THE SCREEN, from the one hook that already answers it.
   //
-  // helpers/usePortraitFrame is the same 0.9 threshold the sky journey lays
+  // helpers/usePortraitFrame is the same 0.9 threshold the island camera lays
   // itself out against, as a media query, so the 404 and the island cannot
   // disagree about what "a phone" is.
   const portrait = usePortraitFrame()
