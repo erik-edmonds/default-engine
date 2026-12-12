@@ -462,34 +462,178 @@ a.portal-word:focus-visible {
   outline: none;
 }
 
-/* The Projects portal's band: < NAME >. Flat and square like the Atlas -- no
-   pill, no fill -- so the arrows are the same ink as the word between them. */
-.portal-categories {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  pointer-events: auto;
-}
+/* The Projects portal: the name alone in the band, and an arrow fixed at
+   each edge of the screen, level with the model. Flat and square like the
+   Atlas -- no pill, no fill. */
 .portal-category-name {
   min-width: 13ch;
   text-align: center;
   text-transform: uppercase;
+  /* A label, not a link: the model is the way on. */
+  pointer-events: none;
   animation: portal-word-in 260ms ease both;
 }
 .portal-category-step {
+  position: fixed;
+  top: 50%;
+  z-index: 30;
   display: grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 3.5rem;
+  height: 3.5rem;
   color: #eef2f3;
   opacity: 0.7;
+  pointer-events: auto;
+  transform: translateY(-50%);
   transition: color 160ms ease, opacity 160ms ease;
+}
+.portal-category-step[data-side="previous"] {
+  left: calc(1rem + var(--safe-left, 0px));
+}
+.portal-category-step[data-side="next"] {
+  right: calc(1rem + var(--safe-right, 0px));
 }
 .portal-category-step:hover,
 .portal-category-step:focus-visible {
   color: #ff8a3d;
   opacity: 1;
   outline: none;
+}
+
+/* The Projects portal's sheet (ProjectSheet.tsx): the scene dimmed behind it,
+   and the sheet itself, eggshell, stopping short of the top so its rounded
+   corners stay in view. Below the logo and the menu, which stay where they
+   are; above everything else.
+
+   The site's orange is too pale to read on eggshell (about 2.2:1), so this
+   sheet's hover and focus use a deeper burn of it. */
+.project-sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #000;
+  pointer-events: none;
+}
+.project-sheet {
+  --sheet-ink: #1d1b18;
+  --sheet-accent: #b4500f;
+  position: fixed;
+  inset: 14px 0 0;
+  z-index: 41;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 28px 28px 0 0;
+  background: #f2ede3;
+  color: var(--sheet-ink);
+  will-change: transform;
+}
+.project-sheet-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: calc(5.5rem + var(--safe-top, 0px)) calc(2.5rem + var(--safe-right, 0px)) calc(5rem + var(--safe-bottom, 0px))
+    calc(2.5rem + var(--safe-left, 0px));
+}
+.project-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 2.75rem;
+}
+.project-sheet-title {
+  margin: 0;
+  font-family: var(--font-bricolage);
+  font-size: clamp(2.25rem, 4.5vw, 3.5rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.015em;
+}
+.project-sheet-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  color: var(--sheet-ink);
+  opacity: 0.75;
+  transition: color 160ms ease, opacity 160ms ease;
+}
+.project-sheet-close:hover,
+.project-sheet-close:focus-visible {
+  color: var(--sheet-accent);
+  opacity: 1;
+  outline: none;
+}
+.project-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+/* After Semantic UI's card: the image flush along the top, the name in a
+   strip under it, both inside the one block. */
+.project-card-body {
+  display: block;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #e6dfd1;
+  will-change: transform;
+}
+.project-card-image {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  padding: 1.5rem;
+  background: #d6cebd;
+}
+.project-card-placeholder {
+  max-width: 22ch;
+  color: rgba(29, 27, 24, 0.7);
+  font-family: var(--font-geist-mono);
+  font-size: clamp(1rem, 1.5vw, 1.3rem);
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  text-align: center;
+}
+.project-card-name {
+  display: block;
+  padding: 1rem 1.25rem 1.1rem;
+  font-family: var(--font-bricolage);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+  transition: color 160ms ease;
+}
+/* Hover only where there is one: a tap leaves :hover stuck on a phone. */
+@media (hover: hover) {
+  .project-card:hover .project-card-name {
+    color: var(--sheet-accent);
+  }
+}
+.project-card:focus-visible .project-card-name {
+  color: var(--sheet-accent);
+}
+.project-card:focus-visible .project-card-body {
+  outline: 2px solid var(--sheet-accent);
+  outline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .project-sheet-inner {
+    padding-right: calc(1.25rem + var(--safe-right, 0px));
+    padding-left: calc(1.25rem + var(--safe-left, 0px));
+  }
+  .project-sheet-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.25rem;
+  }
 }
 
 /* ------------------------------------------------------------------ *

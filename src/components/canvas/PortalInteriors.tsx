@@ -15,13 +15,13 @@ import { GLOBE_LON_OFFSET, PLACE_LIST } from "@/config/places"
 import { usePortalLive } from "@/helpers/portalLive"
 import { useGlobeDrag } from "@/helpers/useGlobeDrag"
 import { MiniGameInterior } from "@/components/canvas/MiniGameInterior"
-import { MirrorRoom } from "@/components/canvas/MirrorRoom"
+import { MirrorRoom, createMirrorPaint, type MirrorPaint } from "@/components/canvas/MirrorRoom"
 import { Glasses } from "@/components/models/Glasses"
 import { Chart } from "@/components/models/Chart"
 import { Controller } from "@/components/models/Controller"
 import { Headset } from "@/components/models/Headset"
 import { PROJECT_CATEGORIES, type ProjectCategoryModel } from "@/config/projects"
-import { categoryIndex, categoryTurn, showCategory } from "@/helpers/categories"
+import { categoryIndex, categoryTurn, chooseCategory, openSheetId } from "@/helpers/categories"
 import { setCursorHover } from "@/helpers/cursor"
 import { prefersReducedMotion } from "@/helpers/motion"
 
@@ -538,12 +538,19 @@ function VrInterior() {
   )
 }
 
-/** The Projects portal: one model for each kind of work, round a turntable.
+/** The Projects portal: one model for each kind of work, one at a time.
  *
- *  The one in front is the way on; the ones either side turn to the front when
- *  clicked, and so do the arrows under the portal. Which kind is in front is
- *  helpers/categories.ts, so the arrows, the keys and a click all move the
- *  same thing.
+ *  The one in the middle is the way on: clicking it opens its sheet of
+ *  projects, or for the controller the game itself. The arrows either side of
+ *  the screen and the arrow keys change it. Which one is up is
+ *  helpers/categories.ts, so every control moves the same thing.
+ *
+ *  A SWITCH IS ONE MOTION, after the colourful transition this was asked to
+ *  look like. The model stays where it is and turns; as it turns it shrinks
+ *  away, and the next one grows in turning the same way. Meanwhile the room's
+ *  next colour floods across the screen behind a wavy front travelling the
+ *  same way as the model's face, and crosses the middle at the moment one
+ *  model gives way to the other.
  *
  *  CLICKED BY RAY, NOT BY r3f's EVENTS. These live in the portal's own scene,
  *  and the island's cursor treats everything as inert while a portal is open,
@@ -555,37 +562,50 @@ const CATEGORY_MODELS: Record<ProjectCategoryModel, (props: ThreeElements["group
   chart: Chart,
   controller: Controller,
 }
-/** The middle of the turntable, how far out the models stand on it, and how
- *  big each one is at its widest. The front one stands where the headset did. */
-const CATEGORY_RADIUS = 2.4
-const CATEGORY_CENTRE: [number, number, number] = [0, 0.25, -3.4 - CATEGORY_RADIUS]
-const CATEGORY_SIZE = 1.3
-/** The ones round the side are smaller, so the front one reads first and the
- *  three do not crowd each other. */
-const CATEGORY_SIDE_SCALE = 0.6
-const CATEGORY_LAMBDA = 6
-const CATEGORY_FLOOR_Y = -0.46
+/** How a model stands, when it should not simply turn on its base.
+ *
+ *  The controller's face (sticks and buttons) points straight up out of its
+ *  glTF, so on a turntable all you ever saw was its top edge. Tipped toward
+ *  you it shows its face in a three-quarter view, and it sways rather than
+ *  turning, so the face never turns its back. */
+const CATEGORY_POSE: Partial<Record<ProjectCategoryModel, { tilt: number; sway: number }>> = {
+  controller: { tilt: THREE.MathUtils.degToRad(65), sway: THREE.MathUtils.degToRad(35) },
+}
+/** Where the model stands. Further in than the headset's own portal: at that
+ *  depth the long, low controller filled more than half the frame. */
+const CATEGORY_AT: [number, number, number] = [0, 0.3, -4.8]
+/** As wide as one may be, so the chart and the controller, which are long and
+ *  low, do not overrun the frame at the headset's height. */
+const CATEGORY_MAX_WIDTH = 3.2
 const CATEGORY_LIGHT = { key: 1.6, fill: 0.5, rim: 2 }
-const CATEGORY_STEP = (Math.PI * 2) / PROJECT_CATEGORIES.length
+const CATEGORY_COUNT = PROJECT_CATEGORIES.length
+/** How long a switch takes, and how far round the models go during it on top
+ *  of their idle turn. */
+const SWITCH_SECONDS = 0.7
+const SWITCH_TURN = Math.PI
+/** The idle turn, and the sway's speed. */
+const IDLE_TURN = 0.35
+const SWAY_SPEED = 0.6
+const CATEGORY_COLORS = PROJECT_CATEGORIES.map((category) => new THREE.Color(category.color))
+
+/** The room's colour and the front that changes it. One Projects portal, so
+ *  one of these, written by the frame callback below and read by the room's
+ *  shaders. */
+const categoryPaint = createMirrorPaint()
+
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+const easeIn = (t: number) => t * t * t
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
 
 const categoryRay = new THREE.Raycaster()
 const categoryPointer = new THREE.Vector2()
 const categoryHover = {}
-/** Which model a pointer at client (x, y) is over, or -1. */
-function categoryUnder(x: number, y: number, rect: DOMRect, camera: THREE.Camera, slots: (THREE.Object3D | null)[]) {
+/** Whether a pointer at client (x, y) is over the model in the middle. */
+function overCategory(x: number, y: number, rect: DOMRect, camera: THREE.Camera, slot: THREE.Object3D | null | undefined) {
+  if (!slot) return false
   categoryPointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1)
   categoryRay.setFromCamera(categoryPointer, camera)
-  let best = -1
-  let nearest = Infinity
-  slots.forEach((slot, i) => {
-    if (!slot) return
-    const hit = categoryRay.intersectObject(slot.getObjectByName("category-hit") ?? slot, false)[0]
-    if (hit && hit.distance < nearest) {
-      nearest = hit.distance
-      best = i
-    }
-  })
-  return best
+  return categoryRay.intersectObject(slot.getObjectByName("category-hit") ?? slot, false).length > 0
 }
 /** The island's cursor, told from in here. "chrome", or an open portal would
  *  quietly drop it. */
@@ -594,54 +614,101 @@ function hoverCategory(on: boolean) {
 }
 
 /** One model, measured and sized so that any glTF fits whatever its own
- *  scale and pivot. The same reasoning as VrInterior's auto-fit. */
+ *  scale and pivot: the headset's height, or less if that would make it too
+ *  wide. Measured with its pose applied, so a tipped model is centred as it
+ *  stands. The same reasoning as VrInterior's auto-fit. */
 function CategoryModel({ model }: { model: ProjectCategoryModel }) {
   const fit = useRef<THREE.Group>(null)
   const Model = CATEGORY_MODELS[model]
+  const tilt = CATEGORY_POSE[model]?.tilt ?? 0
   useLayoutEffect(() => {
     const group = fit.current
     if (!group) return
     group.position.set(0, 0, 0)
     group.scale.setScalar(1)
-    const box = new THREE.Box3().setFromObject(group)
+    group.updateMatrixWorld(true)
+    // PRECISE, from the vertices. The default boxes each mesh's own bounds
+    // after rotating them, and the chart's arrow is a thin zigzag turned 33
+    // degrees: its rotated box is about 3.4 tall around a chart that is about
+    // 2, so the fit shrank the chart to half the height of the other two.
+    // Run once per model, so walking the vertices costs nothing that matters.
+    const box = new THREE.Box3().setFromObject(group, true)
     if (box.isEmpty()) return
+    // Measured in the group's parent's space, which is what position and
+    // scale are set in.
+    const parent = group.parent
+    if (parent) box.applyMatrix4(new THREE.Matrix4().copy(parent.matrixWorld).invert())
     const size = box.getSize(new THREE.Vector3())
     const centre = box.getCenter(new THREE.Vector3())
-    const scale = CATEGORY_SIZE / Math.max(size.x, size.y, size.z, 1e-6)
+    const scale = Math.min(VR_TARGET_HEIGHT / Math.max(size.y, 1e-6), CATEGORY_MAX_WIDTH / Math.max(size.x, size.z, 1e-6))
     group.scale.setScalar(scale)
     group.position.copy(centre).multiplyScalar(-scale)
   }, [])
   return (
     <group ref={fit}>
-      <Model />
+      <group rotation={[tilt, 0, 0]}>
+        <Model />
+      </group>
     </group>
   )
 }
 
+/** Where a switch has got to. One at a time: a second step finishes the first
+ *  at once and starts afresh. */
+interface Switch {
+  from: number
+  to: number
+  /** -1 or 1: which way the model's face travels across the screen. */
+  way: number
+  t: number
+}
+
 function CategoriesInterior({ open }: { open?: boolean }) {
-  const ring = useRef<THREE.Group>(null)
   const slots = useRef<(THREE.Group | null)[]>([])
   const spins = useRef<(THREE.Group | null)[]>([])
-  const shown = useRef(0)
   const camera = useThree((s) => s.camera)
   const canvas = useThree((s) => s.gl.domElement)
   const router = useRouter()
+  const paint = categoryPaint
+  const run = useRef({
+    /** The paint last seeded with the colour in front. A hot reload of this
+     *  module makes a new, black one, under state that has long since set up. */
+    seeded: null as MirrorPaint | null,
+    shown: categoryIndex(),
+    seen: categoryTurn(),
+    switching: null as Switch | null,
+    /** Which way the idle turn goes: the way the last switch went. */
+    idle: 1,
+    angles: PROJECT_CATEGORIES.map(() => 0),
+    clock: 0,
+  })
 
-  // Pointing and clicking, only while you are inside.
+  // Pointing and clicking, only while you are inside and the sheet is down.
   useEffect(() => {
     if (!open) return
+    // NOT THE PRESS THAT CAME IN. On a phone the portal opens on a press and
+    // hold, and letting go can arrive as a click on whatever is under the
+    // finger -- which, once inside, is the model. Without this the sheet came
+    // up the moment you arrived. Only a press that starts in here counts.
+    let pressedInside = false
+    const down = () => {
+      pressedInside = true
+    }
+    const middle = () => slots.current[categoryIndex()]
     const move = (event: PointerEvent) => {
-      hoverCategory(categoryUnder(event.clientX, event.clientY, canvas.getBoundingClientRect(), camera, slots.current) >= 0)
+      hoverCategory(!openSheetId() && overCategory(event.clientX, event.clientY, canvas.getBoundingClientRect(), camera, middle()))
     }
     const click = (event: MouseEvent) => {
-      const index = categoryUnder(event.clientX, event.clientY, canvas.getBoundingClientRect(), camera, slots.current)
-      if (index < 0) return
-      if (index === categoryIndex()) router.push(PROJECT_CATEGORIES[index].href)
-      else showCategory(index)
+      if (openSheetId() || !pressedInside) return
+      if (!overCategory(event.clientX, event.clientY, canvas.getBoundingClientRect(), camera, middle())) return
+      hoverCategory(false)
+      chooseCategory((href) => router.push(href))
     }
+    canvas.addEventListener("pointerdown", down)
     canvas.addEventListener("pointermove", move)
     canvas.addEventListener("click", click)
     return () => {
+      canvas.removeEventListener("pointerdown", down)
       canvas.removeEventListener("pointermove", move)
       canvas.removeEventListener("click", click)
       hoverCategory(false)
@@ -649,59 +716,118 @@ function CategoriesInterior({ open }: { open?: boolean }) {
   }, [open, canvas, camera, router])
 
   useFrame((_, delta) => {
+    const r = run.current
     const still = prefersReducedMotion()
-    const want = categoryTurn()
-    shown.current = still ? want : THREE.MathUtils.damp(shown.current, want, CATEGORY_LAMBDA, delta)
-    if (Math.abs(shown.current - want) < 0.0005) shown.current = want
-    // Model i stands at (i - turn) steps round from the front, so the next one
-    // waits on the right and the turntable brings it in from there.
-    const turned = -shown.current * CATEGORY_STEP
-    if (ring.current) ring.current.rotation.y = turned
-    for (let i = 0; i < PROJECT_CATEGORIES.length; i++) {
+    const dt = Math.min(delta, 0.1)
+    r.clock += dt
+    paint.time.value = r.clock
+    if (r.seeded !== paint) {
+      r.seeded = paint
+      paint.from.value.copy(CATEGORY_COLORS[r.shown])
+      paint.to.value.copy(CATEGORY_COLORS[r.shown])
+      paint.front.value = 1
+    }
+
+    // A step was asked for.
+    const turn = categoryTurn()
+    if (turn !== r.seen) {
+      const way = turn > r.seen ? 1 : -1
+      r.seen = turn
+      // Finish whatever was under way.
+      if (r.switching) r.shown = r.switching.to
+      r.switching = null
+      const to = categoryIndex()
+      if (still || !open || to === r.shown) {
+        r.shown = to
+        paint.from.value.copy(CATEGORY_COLORS[to])
+        paint.to.value.copy(CATEGORY_COLORS[to])
+        paint.front.value = 1
+      } else {
+        r.switching = { from: r.shown, to, way, t: 0 }
+        paint.from.value.copy(CATEGORY_COLORS[r.shown])
+        paint.to.value.copy(CATEGORY_COLORS[to])
+        // Next brings the colour in from the right, sweeping left.
+        paint.side.value = way
+        paint.front.value = 0
+      }
+    }
+
+    let visible = r.shown
+    let scale = 1
+    let extra = 0
+    const s = r.switching
+    if (s) {
+      s.t = Math.min(1, s.t + dt / SWITCH_SECONDS)
+      const eased = easeInOut(s.t)
+      paint.front.value = eased
+      // The face travels the way the colour does: right to left for Next,
+      // which is a negative turn about y.
+      const sense = -s.way
+      if (s.t < 0.5) {
+        // Big until late, gone at the swap: eased in going, eased out coming,
+        // so the room is never empty for more than an instant.
+        visible = s.from
+        scale = 1 - easeIn(s.t / 0.5)
+        extra = sense * SWITCH_TURN * eased
+      } else {
+        visible = s.to
+        scale = easeOut((s.t - 0.5) / 0.5)
+        extra = sense * SWITCH_TURN * (eased - 1)
+      }
+      if (s.t >= 1) {
+        r.shown = s.to
+        r.idle = sense
+        r.switching = null
+        paint.from.value.copy(paint.to.value)
+        paint.front.value = 1
+      }
+    }
+
+    for (let i = 0; i < CATEGORY_COUNT; i++) {
       const slot = slots.current[i]
       const spin = spins.current[i]
       if (!slot || !spin) continue
-      // How far round from the front this one is: 0 in front, 1 at a side.
-      const angle = (i - shown.current) * CATEGORY_STEP
-      const off = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) / CATEGORY_STEP
-      slot.scale.setScalar(1 - (1 - CATEGORY_SIDE_SCALE) * Math.min(1, off))
-      // Square to the camera wherever the turntable has carried it...
-      slot.rotation.y = -turned
-      // ...and the one in front turning slowly on the spot.
-      spin.rotation.y = still ? 0.4 : spin.rotation.y + delta * (off < 0.5 ? 0.35 : 0.08)
+      // One at a time, reflection and all.
+      slot.visible = i === visible
+      if (i !== visible) continue
+      const pose = CATEGORY_POSE[PROJECT_CATEGORIES[i].model]
+      if (pose) {
+        spin.rotation.y = (still ? 0 : pose.sway * Math.sin(r.clock * SWAY_SPEED)) + extra
+      } else {
+        if (!still) r.angles[i] += dt * IDLE_TURN * r.idle
+        spin.rotation.y = (still ? 0.4 : r.angles[i]) + extra
+      }
+      spin.scale.setScalar(Math.max(scale, 1e-3))
     }
   })
 
   return (
     <>
-      <MirrorRoom floor={CATEGORY_FLOOR_Y} stands={CATEGORY_CENTRE[2] + CATEGORY_RADIUS} light={CATEGORY_LIGHT} />
-      <group position={CATEGORY_CENTRE}>
-        <group ref={ring}>
-          {PROJECT_CATEGORIES.map((category, i) => (
+      <MirrorRoom floor={VR_FLOOR_Y} stands={CATEGORY_AT[2]} light={CATEGORY_LIGHT} paint={paint} />
+      <group position={CATEGORY_AT}>
+        {PROJECT_CATEGORIES.map((category, i) => (
+          <group
+            key={category.id}
+            ref={(node) => {
+              slots.current[i] = node
+            }}
+          >
             <group
-              key={category.id}
               ref={(node) => {
-                slots.current[i] = node
+                spins.current[i] = node
               }}
-              position={[Math.sin(i * CATEGORY_STEP) * CATEGORY_RADIUS, 0, Math.cos(i * CATEGORY_STEP) * CATEGORY_RADIUS]}
             >
-              <group
-                ref={(node) => {
-                  spins.current[i] = node
-                }}
-              >
-                <CategoryModel model={category.model} />
-              </group>
-              {/* What a click finds: the space the model stands in rather than
-                  its own triangles, which for a few thin bars seen from the
-                  side are a target nobody could hit. Never drawn; a ray does
-                  not ask whether a thing is visible. */}
-              <mesh name="category-hit" visible={false}>
-                <sphereGeometry args={[CATEGORY_SIZE * 0.55, 12, 8]} />
-              </mesh>
+              <CategoryModel model={category.model} />
             </group>
-          ))}
-        </group>
+            {/* What a click finds: the space the model stands in rather than
+                its own triangles, which for a few thin bars are a target
+                nobody could hit. Never drawn; a ray does not ask whether a
+                thing is visible. */}
+            <mesh name="category-hit" visible={false}>
+              <boxGeometry args={[CATEGORY_MAX_WIDTH, VR_TARGET_HEIGHT * 1.3, 1.2]} />
+            </mesh>
+          </group>
+        ))}
       </group>
     </>
   )

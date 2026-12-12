@@ -4,7 +4,7 @@ import { useRef } from "react"
 import { useFrame } from "@react-three/fiber"
 import { useAtomValue } from "jotai"
 
-import { raining } from "@/helpers/StateProvider"
+import { openPortalId, raining } from "@/helpers/StateProvider"
 import { xrActive, xrArmed, xrPriority } from "@/helpers/xr"
 
 /** How often the droplets' refraction source is refreshed. A few times a
@@ -32,10 +32,13 @@ const AFTER_COMPOSER = 2
 export function RainRefraction() {
   const isRaining = useAtomValue(raining)
   const armed = useAtomValue(xrArmed)
+  // Never feed a portal's room into the droplets: the island's weather stays
+  // outside (RainScene.jsx hides the glass in there too).
+  const portalOpen = useAtomValue(openPortalId) !== null
   const lastCopy = useRef(0)
 
   useFrame(({ gl }) => {
-    if (!isRaining) return
+    if (!isRaining || portalOpen) return
     // The copy below reads the drawing buffer straight after the composer's
     // render -- and in a session the composer does not run, three renders
     // into the headset's own framebuffer, and the rain overlay is a DOM

@@ -10,6 +10,7 @@ import {
   VISION_IDLE_SECONDS,
   VISION_SMALLEST_PX,
   VISION_START,
+  VISION_START_TOUCH,
   VISION_WANDER,
   VISION_WANDER_AREA,
   visionRadius,
@@ -140,8 +141,12 @@ class Driver {
     // The Enter button went away under a still pointer, and nothing has said so.
     if (!coarse && pointerState.seen) recheckPointerOverChrome(pointerState.x, pointerState.y)
     if (coarse ? visionHandle.current !== null : cursorScreen.started) return
-    // No pointer to be at: start on Erik, or failing him a little right of middle.
-    if (!this.findErik(scene, camera, size, this.to)) {
+    // No pointer to be at. A finger's circle starts upper left; a mouse's
+    // starts on Erik, or failing him a little right of middle.
+    if (coarse) {
+      this.to.x = size.width * VISION_START_TOUCH.x
+      this.to.y = size.height * VISION_START_TOUCH.y
+    } else if (!this.findErik(scene, camera, size, this.to)) {
       this.to.x = size.width * VISION_START.x
       this.to.y = size.height * VISION_START.y
     }

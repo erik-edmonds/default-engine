@@ -25,6 +25,7 @@ import { Moon } from "@/components/models/Moon"
 import { Campfire } from "@/components/models/Campfire"
 import { DeadCampfire } from "@/components/models/DeadCampfire"
 import { Aurora } from "./Aurora"
+import { ShootingStar } from "./ShootingStar"
 import { tweenDuration } from "@/helpers/motion"
 import { sunState } from "@/helpers/sunTracker"
 import { cloudShade } from "@/lib/cloudShade"
@@ -854,6 +855,7 @@ export function Environment({
       <group ref={starsGroupRef}>
         <Stars radius={100} depth={50} count={5000} factor={6} saturation={1} fade speed={2} />
         <Sparkles count={2000} scale={50} size={6} speed={1} opacity={0.1} color="white" />
+        <ShootingStar />
        
       </group>
       <Aurora materialRef={auroraMaterialRef} />

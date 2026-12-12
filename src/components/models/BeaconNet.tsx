@@ -36,7 +36,12 @@ const NET_SPEED = 0.5
 const PATCHES = 7
 /** How much of its life a patch is lit for, against the first version. Below 1
  *  leaves more of the net dark at any moment without dimming what is lit. */
-const LIT_SHARE = 0.8
+const LIT_SHARE = 0.65
+/** How wide a patch spreads, against the first version. Together with
+ *  LIT_SHARE this halves the lit net from what 0.8 and 1 showed: sampled over
+ *  200 s of the clock, 0.65 and 0.75 light 0.49x as much of the surface, and a
+ *  patch's centre still reaches full strength. */
+const PATCH_SIZE = 0.75
 /** Above the stone, where the near half of the net starts to go and where it
  *  has gone. The icon's lower edge, seen from above, is a little past this. */
 const NEAR_TOP = [0.9, 1.4]
@@ -214,7 +219,7 @@ function placePatch(i: number, time: number, out: THREE.Vector4) {
   const side = (turn + i) % 2 ? 1 : -1
   const angle = -Math.PI / 2 + side * (1 + hash(turn, i + 3) * 1.1) + (age - 0.5) * -0.8 * side
   const rise = 0.2 + (hash(turn + 5, i + 11) + 0.5) * 0.55 + (age - 0.5) * 0.28 * Math.sign(hash(turn, i + 23))
-  out.set(Math.cos(angle) * RADIUS, FOOT + rise * HEIGHT, Math.sin(angle) * RADIUS, 0.7 + age * 0.6)
+  out.set(Math.cos(angle) * RADIUS, FOOT + rise * HEIGHT, Math.sin(angle) * RADIUS, (0.7 + age * 0.6) * PATCH_SIZE)
   // Quick to come, slower to go.
   return Math.sin(Math.PI * Math.sqrt(age))
 }

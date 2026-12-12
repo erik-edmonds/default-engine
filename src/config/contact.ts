@@ -57,8 +57,8 @@ export const STAGE_BEAM = 0.4
  *  it (`above`, `across` to the right, and `toward` them), how wide its beam
  *  opens, and how strong it is. */
 export const STAGE_LAMPS = [
-  { colour: "#516b53", across: -10, above: 16, toward: 4, angle: 0.13, intensity: 1.8 },
-  { colour: "#72999c", across: 10, above: 16, toward: 4, angle: 0.13, intensity: 1.7 },
+  { colour: "#234e50", across: -10, above: 16, toward: 4, angle: 0.13, intensity: 1.8 },
+  { colour: "#582e4f", across: 10, above: 16, toward: 4, angle: 0.13, intensity: 1.7 },
 ]
 
 // --- the cloud ------------------------------------------------------------

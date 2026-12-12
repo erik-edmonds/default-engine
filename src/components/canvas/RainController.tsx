@@ -5,12 +5,14 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { Howl } from 'howler'
 import { wireAudioFailures } from "@/helpers/sfx"
 
-import { raining, rainRequest, sfxEnabled } from '@/helpers/StateProvider'
+import { openPortalId, raining, rainRequest, sfxEnabled } from '@/helpers/StateProvider'
 import { Rain } from '@/components/canvas/Rain'
 
 const RAIN_HOLD_MS = 4000 // full-strength duration
 const RAIN_FADE_MS = 2500 // how long the rain takes to ease out afterward
 const RAIN_SOUND_VOLUME = 0.5
+/** How quickly a storm is put away when a portal opens on it. */
+const PORTAL_CUT_MS = 300
 
 // The single owner of the rain lifecycle. Mounted once for the whole scene
 // (Scene.tsx), not per-Clouds-instance.
@@ -36,6 +38,7 @@ export function RainController() {
   const request = useAtomValue(rainRequest)
   const masterOn = useAtomValue(sfxEnabled)
   const setRaining = useSetAtom(raining)
+  const portalOpen = useAtomValue(openPortalId) !== null
 
   const [active, setActive] = useState(false)
   const [fading, setFading] = useState(false)
@@ -103,6 +106,23 @@ export function RainController() {
   useEffect(() => {
     if (fading) rainSound.fade(rainSound.volume(), 0, RAIN_FADE_MS)
   }, [fading, rainSound])
+
+  // NOTHING FROM THE ISLAND GETS INTO A PORTAL, weather included. A storm
+  // started just before going in ends as you go: the overlay (RainScene.jsx)
+  // drops off this same edge, the sound is gone in a moment rather than over
+  // the usual tail, and the particles go after it. It doesn't come back on the
+  // way out -- the hold it was on has been spent inside. The hold timer above
+  // may still fire afterwards; it only writes what is already true.
+  useEffect(() => {
+    if (!portalOpen) return
+    setRaining(false)
+    if (rainSound.playing()) rainSound.fade(rainSound.volume(), 0, PORTAL_CUT_MS)
+    const cut = setTimeout(() => {
+      setActive(false)
+      setFading(false)
+    }, PORTAL_CUT_MS)
+    return () => clearTimeout(cut)
+  }, [portalOpen, rainSound, setRaining])
 
   // Same orphaned-Howl risk Speaker.tsx/SoundToggle.tsx guard against.
   useEffect(() => () => { rainSound.unload() }, [rainSound])

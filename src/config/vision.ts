@@ -41,6 +41,9 @@ export const VISION_WANDER_AREA = { left: 0.1, right: 0.9, top: 0.15, bottom: 0.
 /** Where it first shows when there is no pointer to show at and Erik is not in
  *  sight, as shares across and down. */
 export const VISION_START = { x: 0.62, y: 0.45 }
+/** Where it first shows on a touch screen: upper left, clear of the home logo,
+ *  where it is seen at once and covers nothing a thumb is about to reach. */
+export const VISION_START_TOUCH = { x: 0.3, y: 0.26 }
 
 /** The beacon's blue. */
 export const VISION_RIM_COLOR = "#1fb2f5"

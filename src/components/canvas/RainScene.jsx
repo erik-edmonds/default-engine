@@ -2,13 +2,17 @@
 
 import { useEffect } from "react";
 import { useAtomValue } from "jotai";
-import { raining } from "@/helpers/StateProvider";
+import { openPortalId, raining } from "@/helpers/StateProvider";
 
 /** The canvas's own opacity transition, below. */
 const FADE_MS = 2500;
 
 export default function RainScene() {
   const isRaining = useAtomValue(raining);
+  // Inside a portal the glass is simply not there: no 2.5s fade-out over the
+  // room, and raindrop.js stops drawing at once. RainController ends the storm
+  // on the same edge; this is what makes it vanish rather than linger.
+  const portalOpen = useAtomValue(openPortalId) !== null;
 
   // Four patches live in public/scripts/raindrop.js, all commented there:
   //  - premultipliedAlpha:false on its WebGL context. Its shader's blend()
@@ -46,6 +50,10 @@ export default function RainScene() {
 
   // Dry once the fade below has finished, and not before.
   useEffect(() => {
+    if (portalOpen) {
+      window.__rainDry = true;
+      return;
+    }
     if (isRaining) {
       window.__rainDry = false;
       return;
@@ -54,7 +62,7 @@ export default function RainScene() {
       window.__rainDry = true;
     }, FADE_MS);
     return () => clearTimeout(dried);
-  }, [isRaining]);
+  }, [isRaining, portalOpen]);
 
   // The live-scene refresh that used to run here on a setInterval now lives in
   // canvas/RainRefraction.tsx, inside the frame loop. Reading the drawing
@@ -65,7 +73,7 @@ export default function RainScene() {
   return (
     <canvas
       id="bg-canvas"
-      className={`pointer-events-none fixed inset-0 z-20 h-full w-full transition-opacity duration-[2500ms] ${isRaining ? "opacity-100" : "opacity-0"}`}
+      className={`pointer-events-none fixed inset-0 z-20 h-full w-full ${portalOpen ? "opacity-0" : `transition-opacity duration-[2500ms] ${isRaining ? "opacity-100" : "opacity-0"}`}`}
       width="1920"
       height="993"
       aria-label="Animated raindrops on glass"

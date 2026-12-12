@@ -150,15 +150,17 @@ function KeyLight() {
  *  running off both edges. Cropping on purpose reads as a composition;
  *  cropping by accident reads as a mistake.
  *
- *  Both state a target and aim at it. The wide one aims level with its own
- *  height, which is the orientation it already had, so the framing that was
- *  signed off is unchanged -- only now it is written down rather than being
- *  whatever the default happened to be. */
+ *  Both state a target and aim at it. The wide one used to aim level with
+ *  its own height, y 5.4. The wreck's measured bounds run y -2.8..2.6, so a
+ *  level camera put the whole thing in the bottom quarter of the frame under
+ *  a wall of empty teal, which read as "the robot is off centre". It now aims
+ *  at the wreck's middle, looking down at about 18 degrees, which centres it
+ *  and leaves open ground under it for the sentence and the way back. */
 const FRAMING = {
   wide: {
     fov: 45,
     position: [0, 5.4, 10] as [number, number, number],
-    target: new THREE.Vector3(0, 5.4, -6),
+    target: new THREE.Vector3(0, 0.2, -6),
   },
   portrait: {
     fov: 50,
@@ -225,7 +227,12 @@ export default function NotFound() {
           toneMapping: THREE.AgXToneMapping,
           toneMappingExposure: 1.15,
         }}
-        style={{ width: "100%", height: "100dvh" }}
+        // PINNED TO THE WINDOW, not laid out in the body's flex column. In
+        // flow, anything the layout puts above it, or a scroll offset the
+        // browser restores on reload, moves the canvas down and leaves a black
+        // band across the top. Fixed to all four edges, the canvas always
+        // covers the whole window.
+        style={{ position: "fixed", inset: 0 }}
       >
         {/* DECLARATIVE, and that is not only tidiness.
           

@@ -28,9 +28,10 @@ import { useTimeOfDayCycle } from "@/helpers/useTimeOfDayCycle";
 import { timeOfDay } from "@/helpers/timeOfDay";
 import { PRESETS } from "@/components/canvas/environmentPresets";
 import { PORTALS, portalById } from "@/config/portals";
-import { PROJECT_CATEGORIES } from "@/config/projects";
+import { PROJECT_CATEGORIES, categoryRoutes } from "@/config/projects";
 import { PortalInterior } from "@/components/canvas/PortalInteriors";
 import { PortalDestination } from "@/components/layout/PortalDestination";
+import { ProjectSheet } from "@/components/layout/ProjectSheet";
 import { openPortalId } from "@/helpers/StateProvider";
 import { SceneBoundary } from "@/components/layout/SceneBoundary";
 import { SceneFallback } from "@/components/layout/SceneFallback";
@@ -182,7 +183,7 @@ const HOTSPOT_VIEWPOINT_BY_ID = {
 
 /** The routes a portal can send you to, so they are warm before you arrive.
  *
- *  `route` destinations, and every category's page; `places` links out of the
+ *  `route` destinations, and every page a category's sheet or model leads to; `places` links out of the
  *  site and `none` goes nowhere at all. */
 const PORTAL_PREFETCH = [
   ...new Set(
@@ -190,7 +191,7 @@ const PORTAL_PREFETCH = [
       p.destination.kind === "route"
         ? [p.destination.href]
         : p.destination.kind === "categories"
-          ? PROJECT_CATEGORIES.map((category) => category.href)
+          ? PROJECT_CATEGORIES.flatMap(categoryRoutes)
           : [],
     ),
   ),
@@ -794,8 +795,10 @@ export default function IslandExperience() {
   // THE LENS HAS A PLACE WHEREVER THE ISLAND DOES. Not over a portal or a panel,
   // not while the beacon has the world, and not at Contact, where the lights
   // are down and there is nothing to see.
+  // A mouse's circle comes in with the scene; a finger's waits for the
+  // reveal, as the handle it is held by needs somewhere clear to start.
   const visionHere =
-    started && revealStage >= 3 && !atContact && !openPortal && !atlasOpen && !lensOpen &&
+    started && revealStage >= (isCoarsePointer ? 3 : 0) && !atContact && !openPortal && !atlasOpen && !lensOpen &&
     !skySequenceValue && !xrArmedValue && (opticsPhaseValue === "idle" || opticsPhaseValue === "companion");
   useEffect(() => {
     setVisionAllowed(visionHere);
@@ -1248,7 +1251,9 @@ export default function IslandExperience() {
   useEffect(() => {
     if (!openPortal) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      // Already dealt with: the projects sheet closes on the first Escape,
+      // and the portal is left on the next.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
       exitPortal();
     };
@@ -1702,6 +1707,9 @@ export default function IslandExperience() {
             so the one control that starts the site could not be clicked at
             all. Anyone following a link to a portal met a dead button. */}
         {started && openPortal && <PortalDestination portal={openPortal} />}
+        {/* The Projects portal's sheet of cards, over the room when a model
+            is chosen. Nothing while it is down. */}
+        {started && openPortal && <ProjectSheet />}
         {/* A lost GPU context used to be a black canvas and nothing else. This
             says so, and clears itself if the browser hands the context back --
             which it only can because the listener calls preventDefault(). */}

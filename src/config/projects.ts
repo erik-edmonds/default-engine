@@ -1,3 +1,5 @@
+import { SCANS } from "@/config/scans"
+
 /** The four projects, in the order the portfolio runs.
  *
  *  These used to be the drei portals example's own props -- a jar of pickles, a
@@ -231,24 +233,54 @@ export const CARD_SCALE = 0.85
 /** Look one up by its route, for the pages that render from this table. */
 export const projectByHref = (href: string) => PROJECTS.find((p) => p.href === href) ?? null
 
-/** The kinds of work, as the Projects portal shows them: one model each on a
- *  turntable, with the name underneath linking on.
+/** The kinds of work, as the Projects portal shows them: one model each, one
+ *  at a time, its name underneath.
  *
- *  CATEGORIES ONLY. Which project belongs under which is still to be decided,
- *  so for now two of them go to the whole list and the game goes to the game.
- *  When a category gets a page of its own, its `href` is the one line to
- *  change. */
+ *  A category with `projects` opens a sheet of cards, one per project, when its
+ *  model is clicked; one without goes straight to `href`. `color` is the room
+ *  behind the model while it is the one on show. */
 export type ProjectCategoryModel = "headset" | "chart" | "controller"
 
 export interface ProjectCategory {
   id: string
   model: ProjectCategoryModel
   label: string
-  href: string
+  /** The room's colour behind this model, and the sheet's tint. */
+  color: string
+  /** Pages, by route, that the sheet shows as cards. Their names come from
+   *  PROJECTS, DEMOS and SCANS, so a title is written in one place. */
+  projects?: string[]
+  /** Where the model goes when it has no sheet. */
+  href?: string
 }
 
 export const PROJECT_CATEGORIES: ProjectCategory[] = [
-  { id: "vision", model: "headset", label: "Computer Vision", href: "/projects" },
-  { id: "visualisation", model: "chart", label: "Visualisation", href: "/projects" },
-  { id: "racing", model: "controller", label: "Racing", href: "/mini-game" },
+  {
+    id: "vision",
+    model: "headset",
+    label: "Computer Vision",
+    color: "#4f7f82",
+    projects: ["/projects/detection", "/projects/scan/autzen", "/projects/driving", "/projects/annotation"],
+  },
+  {
+    id: "visualisation",
+    model: "chart",
+    label: "Visualisation",
+    color: "#b58a3c",
+    projects: ["/projects/election", "/projects/gaussian"],
+  },
+  { id: "racing", model: "controller", label: "Racing", color: "#a5473f", href: "/mini-game" },
 ]
+
+/** A project's name, wherever it is written down: a write-up, a demo, or a
+ *  scan. Falls back to the route, so a missing entry shows up rather than
+ *  vanishing. */
+export function projectTitle(href: string): string {
+  const written = PROJECTS.find((p) => p.href === href) ?? DEMOS.find((d) => d.href === href)
+  if (written) return written.title
+  const scan = Object.values(SCANS).find((s) => href === `/projects/scan/${s.id}`)
+  return scan?.label ?? href
+}
+
+/** Every route a category leads to, for prefetching. */
+export const categoryRoutes = (category: ProjectCategory) => category.projects ?? (category.href ? [category.href] : [])

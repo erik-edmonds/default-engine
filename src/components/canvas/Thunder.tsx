@@ -5,7 +5,7 @@ import { useAtomValue } from "jotai"
 import { CameraShake, type ShakeController } from "@react-three/drei"
 import gsap from "gsap"
 import * as THREE from "three"
-import { cameraFlying, thunder } from "@/helpers/StateProvider"
+import { cameraFlying, openPortalId, thunder } from "@/helpers/StateProvider"
 import { xrArmed } from "@/helpers/xr"
 import { cameraShakeActive } from "@/helpers/cameraBase"
 
@@ -37,6 +37,7 @@ export function Thunder() {
   const ambientRef = useRef<THREE.AmbientLight>(null)
   const dirRef = useRef<THREE.DirectionalLight>(null)
   const shakeRef = useRef<ShakeController | undefined>(undefined)
+  const strike = useRef<gsap.core.Timeline | null>(null)
   const [striking, setStriking] = useState(false)
   // Mirrors the exact condition the <CameraShake> below mounts on, so
   // CameraLook can stand down for precisely as long as the shake owns
@@ -53,7 +54,12 @@ export function Thunder() {
   // pose every XR frame -- so the shake would either do nothing or fight the
   // tracking. The flash and the thunderclap stay; only the shake goes.
   const armed = useAtomValue(xrArmed)
-  const shaking = striking && !flying && !armed
+  // Nor inside a portal. The room in there is drawn with this same camera, so
+  // a storm started just before going in would shake it -- and nothing from
+  // the island is meant to reach in there. Standing down mid-shake is safe for
+  // the reason `!flying` is: CameraLook composes the aim back absolutely.
+  const portalOpen = useAtomValue(openPortalId) !== null
+  const shaking = striking && !flying && !armed && !portalOpen
   useEffect(() => {
     cameraShakeActive.current = shaking
     return () => {
@@ -99,13 +105,13 @@ export function Thunder() {
     // first burst is carried by <CameraShake intensity={1}> instead. Between
     // the two, neither path depends on whether React commits before gsap's
     // next tick.
-    const master = gsap
+    const master = (strike.current = gsap
       .timeline()
       .add(flash(), 0)
       .add(flash(), SECOND_STRIKE_S)
       .call(() => shakeRef.current?.setIntensity(1), [], 0)
       // The return stroke is the dimmer of the two, so its jolt is smaller.
-      .call(() => shakeRef.current?.setIntensity(0.85), [], SECOND_STRIKE_S)
+      .call(() => shakeRef.current?.setIntensity(0.85), [], SECOND_STRIKE_S))
 
     return () => {
       clearTimeout(timer)
@@ -113,6 +119,16 @@ export function Thunder() {
       gsap.killTweensOf([ambientRef.current, dirRef.current])
     }
   }, [count])
+
+  // Going into a portal ends a strike in flight there and then: the second
+  // flash would light the island behind the window as you pass through it.
+  useEffect(() => {
+    if (!portalOpen) return
+    strike.current?.kill()
+    const lights = [ambientRef.current, dirRef.current]
+    gsap.killTweensOf(lights)
+    for (const light of lights) if (light) light.intensity = 0
+  }, [portalOpen])
 
   return (
     <>
