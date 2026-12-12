@@ -70,7 +70,7 @@ import type { PokeballHandle } from "@/components/models/Pokeball";
 import { pointerState, setSceneInputSuppressed } from "@/helpers/cursor";
 import { setVisionAllowed, toggleVision } from "@/helpers/vision";
 import { VisionDriver } from "@/components/canvas/VisionLens";
-import { VisionButton, VisionHandle } from "@/components/layout/VisionControls";
+import { VisionButton, VisionHandle, VisionPinch } from "@/components/layout/VisionControls";
 import { VisionName } from "@/components/layout/VisionName";
 import { useShortViewport } from "@/helpers/useShortViewport";
 import {
@@ -411,12 +411,10 @@ export default function IslandExperience() {
    *  goes on saying it while the beacon has the camera somewhere else. */
   const [cameraHome, setCameraHome] = useState(true);
   const [rainTriggered, setRainTriggered] = useState(false);
-  /** The island map, expanded. Desktop only -- see the Minimap mount below. */
-  const [mapOpen, setMapOpen] = useState(false);
-  /** The site menu's modal, reported up so it can join the list below.
-   *  Owned by SiteMenu; mirrored here because the suppression flag has one
-   *  writer and this is it. */
-  const [menuOpen, setMenuOpen] = useState(false);
+  /** The Atlas: the map and the menu, as one overlay. Opened from the menu
+   *  button, or from the corner map on desktop. See MinimapStage. */
+  const [atlasOpen, setAtlasOpen] = useState(false);
+  const closeAtlas = useCallback(() => setAtlasOpen(false), []);
   // Make the world inert while full-screen chrome covers it.
   //
   // All three of these hide the scene completely, and until now the scene did
@@ -452,13 +450,13 @@ export default function IslandExperience() {
       // `lensOpen` joins the list for the reason the others are on it: the
       // panel has a focused text input, and a keystroke or a click meant for
       // it must not also drive the camera underneath.
-      Boolean(openPortal) || mapOpen || menuOpen || lensOpen || opticsHoldsInput(opticsPhaseValue),
+      Boolean(openPortal) || atlasOpen || lensOpen || opticsHoldsInput(opticsPhaseValue),
     );
     // Restoring on unmount matters more than it looks: the flag is module
     // state, so a page that unmounted while suppressed would leave the next
     // mount's scene dead.
     return () => setSceneInputSuppressed(false);
-  }, [openPortal, mapOpen, menuOpen, lensOpen, opticsPhaseValue]);
+  }, [openPortal, atlasOpen, lensOpen, opticsPhaseValue]);
   // Entering/leaving a portal is expressed entirely as the wouter route
   // Card.tsx's Frame already reads (`/item/:id`), so there's no separate
   // "which portal is open" state here. All wouter calls live in
@@ -787,7 +785,7 @@ export default function IslandExperience() {
   // not while the beacon has the world, and not at Contact, where the lights
   // are down and there is nothing to see.
   const visionHere =
-    started && revealStage >= 3 && !atContact && !openPortal && !mapOpen && !menuOpen && !lensOpen &&
+    started && revealStage >= 3 && !atContact && !openPortal && !atlasOpen && !lensOpen &&
     !skySequenceValue && !xrArmedValue && (opticsPhaseValue === "idle" || opticsPhaseValue === "companion");
   useEffect(() => {
     setVisionAllowed(visionHere);
@@ -1083,10 +1081,10 @@ export default function IslandExperience() {
       // The stamp and the rest of the island's chrome leave NOW, not when the
       // camera finally arrives seven seconds later.
       setSkySequenceStarted(true);
-      // The expanded island map has no sky gating of its own, so if it happened
-      // to be open it would sit over the entire sequence. Everything else in
-      // the chrome fades on the atom above; this one has to be told.
-      setMapOpen(false);
+      // The Atlas has no sky gating of its own, so if it happened to be open it
+      // would sit over the entire sequence. Everything else in the chrome
+      // fades on the atom above; this one has to be told.
+      setAtlasOpen(false);
       await avatarControllerRef.current?.materializeDragonite();
       await cameraControllerRef.current?.zoomIn();
       // Anchor the sky to where the avatar actually stands before anything
@@ -1274,7 +1272,7 @@ export default function IslandExperience() {
   /** The name belongs to Home. Leaving hides it on the click; coming back
    *  shows it on arrival. */
   const nameHidden =
-    revealStage < 1 || !!openPortal || skySequenceValue || !cameraHome || hotspotNav.current !== "home";
+    revealStage < 1 || !!openPortal || skySequenceValue || !cameraHome || hotspotNav.current !== "home" || atlasOpen;
 
   return (
     <NavigationProvider>
@@ -1350,14 +1348,12 @@ export default function IslandExperience() {
             a box to sit against. See SkyContact. */}
         {skySequenceValue && <SkyContact />}
         <div
-          className={`flex flex-row items-center gap-2 absolute z-10 transition-opacity duration-300 ${sceneReady && revealStage < 2 ? "invisible opacity-0" : "visible opacity-100"}`}
+          className={`flex flex-row items-center gap-2 absolute z-10 transition-opacity duration-300 ${(sceneReady && revealStage < 2) || atlasOpen ? "invisible opacity-0" : "visible opacity-100"}`}
           style={{ top: "calc(1.25rem + var(--safe-top))", right: "calc(1.25rem + var(--safe-right))" }}
         >
-          {/* THE SOUND TOGGLE NOW LIVES INSIDE THE MENU.
-
-              It owns no audio -- the beds are AmbientBeds, mounted once
-              below -- so SiteMenu is free to render it in whichever of its
-              two places suits, which is what it does. */}
+          {/* THE SOUND TOGGLE LIVES IN THE ATLAS, along its foot. It owns no
+              audio -- the beds are AmbientBeds, mounted once below -- so it
+              can be rendered wherever suits. */}
           {/* The ambient beds, mounted once and never moved. The switch
               above is free to be rendered wherever the menu wants it; this
               is the thing that must not be torn down. */}
@@ -1367,10 +1363,8 @@ export default function IslandExperience() {
               up. See the note on the early return in AmbientBeds. */}
           <AmbientBeds currentPhase={currentPhase} started={started} />
           <VisionButton />
-          <SiteMenu
-            soundToggle={<SoundToggle currentPhase={currentPhase} bare />}
-            onOpenChange={setMenuOpen}
-          />
+          <VisionPinch />
+          <SiteMenu open={atlasOpen} onOpen={() => setAtlasOpen(true)} />
           {/* Wrapped rather than gating the row: this div also holds
               SoundToggle, and hiding the row would take the mute button with
               it. The cube is the time-of-day control -- there is no day cycle
@@ -1642,7 +1636,7 @@ export default function IslandExperience() {
 
                 Its sibling used to be MinimapRenderer, which photographed the
                 island into a 512-square texture. The map renders itself now. */}
-            {!isCoarsePointer && !skySequenceValue && <MinimapMarker />}
+            {(!isCoarsePointer || atlasOpen) && !skySequenceValue && <MinimapMarker />}
             <SceneWarmup onReady={onWarm} />
           </Suspense>}
           {/* Outside the island's Suspense on purpose: the transition has to
@@ -1654,14 +1648,14 @@ export default function IslandExperience() {
         {/* What the portal actually delivers. Entering used to blend a window
             fullscreen onto a model and stop there -- no content, nothing to do
             and no way onward. */}
-        {/* Where you are on the island, and the shape of the route joining the
-            four destinations -- neither of which anything on screen said before.
-            Desktop only: touch has the rail, and a third answer to "where am I"
-            would be one too many.
+        {/* The Atlas: the map and the menu as one place. On desktop it lives in
+            the corner as the map until opened; a phone has the rail for "where
+            am I" and gets the Atlas only from the menu button, so there is no
+            corner map there.
 
-            Hidden with the rest of the chrome inside a portal, and during the
-            sky journey, where the camera is 100 units above the map and the dot
-            would sit pinned to an edge claiming a position it does not have. */}
+            The corner map hides with the rest of the chrome inside a portal,
+            and during the sky journey, where the camera is 100 units above the
+            map and has nothing on it to point at. */}
         {/* ONE ELEMENT, NOT TWO. The corner widget and the expanded map are
             the same map, scaled -- so the open really is the small one growing
             rather than a second one appearing where the first had been.
@@ -1671,21 +1665,21 @@ export default function IslandExperience() {
             building that fourth context is precisely what made the grow
             invisible: measured at +146ms to first draw, by which time the
             tween was 90% done. See MinimapStage.tsx. */}
-        {!isCoarsePointer && (
-          <MinimapStage
-            open={mapOpen}
-            visible={sceneReady && started && !skySequenceValue && !openPortal}
-            labels={HOTSPOT_LABELS}
-            currentStop={hotspotNav.current}
-            onOpen={() => setMapOpen(true)}
-            onPick={(id) => {
-              setMapOpen(false);
-              handleJump(id);
-            }}
-            onClose={() => setMapOpen(false)}
-            phase={day}
-          />
-        )}
+        <MinimapStage
+          open={atlasOpen}
+          visible={sceneReady && started && !skySequenceValue && !openPortal}
+          corner={!isCoarsePointer}
+          labels={HOTSPOT_LABELS}
+          currentStop={hotspotNav.current}
+          onOpen={() => setAtlasOpen(true)}
+          onPick={(id) => {
+            setAtlasOpen(false);
+            handleJump(id);
+          }}
+          onClose={closeAtlas}
+          phase={day}
+          soundToggle={<SoundToggle currentPhase={currentPhase} bare />}
+        />
         {/* No exit control of its own: the home button in the corner is the
             single way out of a portal.
 

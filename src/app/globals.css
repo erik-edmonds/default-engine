@@ -573,7 +573,7 @@ html.custom-cursor * {
 .vision-name h1,
 .vision-name-title {
   font-family: var(--font-bricolage), var(--font-nunito), sans-serif;
-  font-size: clamp(3rem, 1.6rem + 6vw, 7.75rem);
+  font-size: clamp(3rem, 1.6rem + 5.7vw, 7.375rem);
   font-weight: 800;
   line-height: 0.86;
   letter-spacing: -0.035em;
@@ -583,7 +583,7 @@ html.custom-cursor * {
 }
 .vision-name p {
   margin-top: 0.7em;
-  font-size: clamp(1.15rem, 0.9rem + 0.75vw, 1.75rem);
+  font-size: clamp(1.15rem, 0.9rem + 0.7vw, 1.66rem);
   font-weight: 700;
   line-height: 1.1;
   color: #ffe3c6;
@@ -633,6 +633,13 @@ html.custom-cursor * {
   inset: 24px;
   border-radius: 50%;
   background: #fff;
+}
+
+/* A pinch over the scene sizes the Lens rather than zooming the page. Panning
+ * is left to the browser, which is how a phone travels the journey. */
+#three-scene-canvas,
+#three-scene-canvas canvas {
+  touch-action: pan-x pan-y;
 }
 
 /* Safe-area insets, exposed as custom properties so the pinned chrome can fold
@@ -740,11 +747,15 @@ html[data-keyboard="true"] .keyboard-rail {
   z-index: 70;
   display: grid;
   place-items: center;
-  padding: 4vmin;
+  /* Room along the foot for the Atlas's row of switches. */
+  padding: 4vmin 4vmin calc(4vmin + 64px + var(--safe-bottom, 0px));
   /* The stage covers the viewport even while closed, so it must not eat the
      scene's pointer events. The map and the names opt back in. */
   pointer-events: none;
 }
+/* A phone has no corner map, so shut is gone. Hidden after the fade out. */
+.minimap-stage[data-corner="false"] { visibility: hidden; transition: visibility 0s linear 450ms }
+.minimap-stage[data-corner="false"][data-open="true"] { visibility: visible; transition: none }
 /* Below the rest of the chrome while it is only a corner widget, above
    everything while it is the thing being read. */
 .minimap-stage[data-open="false"] { z-index: 20 }
@@ -783,7 +794,7 @@ html[data-keyboard="true"] .keyboard-rail {
   /* The expanded size. The corner is this, scaled -- which is why the canvas
      is never resized by the transition and why the corner map is sharper than
      a 222px canvas would be: it is a ~702px render shown at 222. */
-  flex: 0 1 min(78vh, 820px);
+  flex: 0 1 min(74vh, 820px);
   aspect-ratio: 1;
   /* No ground. The canvas is alpha, so the island sits straight on the scene
      behind it -- which is the point of a HUD, and is why the widget reads as
@@ -824,57 +835,64 @@ html[data-keyboard="true"] .keyboard-rail {
    giant orange disc across the corner of the map. */
 .minimap-face > canvas { width: 100%; height: 100%; display: block }
 
-/* The destinations. Divs rather than SVG circles since the map started
-   turning: they are positioned every frame by the same code that moves the
-   visitor's dot, and `left`/`top` is the one language both can speak. An SVG
-   circle is placed by geometry attributes and would have needed a second
-   mechanism for no gain.
+/* The destinations: four corners round each, the way the Lens marks what it
+   sees, rather than the round dots they were. Divs positioned every frame by
+   MinimapMarker, because the map turns.
 
-   Dark with a white ring, which is what keeps them legible over land, over the
-   sea, and over whatever the scene puts behind the transparent canvas. */
+   COUNTER-SCALED. These sit inside the map, which is scaled down into the
+   corner, so without it a 26px frame is drawn at 8px there. Scaling about the
+   element's own centre keeps it on the point `margin: -size/2` put it on. See
+   MinimapStage.tsx. */
 .minimap-stop {
+  --corner: rgba(255, 255, 255, 0.92);
+  --arm: 7px;
+  --line: 1.5px;
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0 -5px;
-  border-radius: 50%;
-  background: #0b1a24;
-  border: 1.5px solid #ffffff;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
   pointer-events: none;
-  /* COUNTER-SCALED. These sit inside the map, which is scaled down into the
-     corner, so without this a 10px dot is drawn at 3px there. Scaling about
-     the element's own centre keeps it on the coordinate `margin: -size/2`
-     put it on. See MinimapStage.tsx. */
+  background:
+    linear-gradient(var(--corner), var(--corner)) left top / var(--arm) var(--line),
+    linear-gradient(var(--corner), var(--corner)) left top / var(--line) var(--arm),
+    linear-gradient(var(--corner), var(--corner)) right top / var(--arm) var(--line),
+    linear-gradient(var(--corner), var(--corner)) right top / var(--line) var(--arm),
+    linear-gradient(var(--corner), var(--corner)) left bottom / var(--arm) var(--line),
+    linear-gradient(var(--corner), var(--corner)) left bottom / var(--line) var(--arm),
+    linear-gradient(var(--corner), var(--corner)) right bottom / var(--arm) var(--line),
+    linear-gradient(var(--corner), var(--corner)) right bottom / var(--line) var(--arm);
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 1.5px rgba(4, 10, 16, 0.85));
   transform: scale(var(--map-counter, 1));
-  transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  transition: transform 160ms ease;
 }
-
-/* Lit while its destination is hovered or focused, from the list OR from the
-   map's own hit target -- both report through the same `activeStop`, so the
-   two affordances cannot disagree about which one you mean. */
-.minimap-stop[data-active="true"] {
-  background: #d25a1a;
-  transform: scale(calc(1.5 * var(--map-counter, 1)));
-  box-shadow: 0 0 0 4px rgba(210, 90, 26, 0.3);
-}
-
-/* You are here. Positioned by MinimapMarker inside the canvas, every frame. */
-.minimap-you {
+/* Where you are, lit. */
+.minimap-stop[data-here="true"] { --corner: #ff8a3d; --line: 2px }
+/* Pointed at, from the list or from the map's own hit target: both report
+   through the same `activeStop`, so the two cannot disagree. */
+.minimap-stop[data-active="true"] { transform: scale(calc(1.3 * var(--map-counter, 1))) }
+.minimap-stop[data-active="true"]:not([data-here="true"]) { --corner: #ffffff; --line: 2px }
+/* Its name over it, once the map is big enough to read one. */
+.minimap-stop-name {
   position: absolute;
   left: 50%;
-  top: 50%;
-  width: 13px;
-  height: 13px;
-  margin: -6.5px 0 0 -6.5px;
-  border-radius: 50%;
-  background: #d25a1a;
-  border: 1.5px solid #ffffff;
-  transform: scale(var(--map-counter, 1));
-  box-shadow: 0 0 0 3px rgba(210, 90, 26, 0.35);
-  pointer-events: none;
+  bottom: calc(100% + 5px);
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff;
+  text-shadow: 0 0 4px rgba(4, 10, 16, 0.9), 0 1px 2px rgba(4, 10, 16, 0.9);
+  opacity: 0;
+  transition: opacity 200ms ease;
 }
+.minimap-stage[data-open="true"] .minimap-stop-name { opacity: 0.85 }
+.minimap-stop[data-active="true"] .minimap-stop-name,
+.minimap-stop[data-here="true"] .minimap-stop-name { opacity: 1 }
 
 /* Clickable destinations, overlay only. Transparent hit targets sized for a
    pointer rather than drawn dots -- the dots are already in the SVG, and a
@@ -893,7 +911,6 @@ html[data-keyboard="true"] .keyboard-rail {
   cursor: pointer;
   transform: scale(var(--map-counter, 1));
 }
-.minimap-hit:hover { background: rgba(210, 90, 26, 0.22) }
 .minimap-hit:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px }
 
 /* --- the expanded view ---
@@ -915,16 +932,25 @@ html[data-keyboard="true"] .keyboard-rail {
   z-index: 1;
 }
 
+/* The column beside the map: the destinations and About / How to, or one of
+   the panels those open. Hidden, and inert, while the map is in the corner. */
+.atlas-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: min(74vh, 820px);
+  opacity: 0;
+  pointer-events: none;
+}
+.minimap-stage[data-open="true"] .atlas-side { pointer-events: auto }
+
 .minimap-names {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 1 1 auto;
-  min-width: 0;
-  opacity: 0;
-  pointer-events: none;
 }
-.minimap-stage[data-open="true"] .minimap-names { pointer-events: auto }
 .minimap-name {
   display: flex;
   align-items: baseline;
@@ -950,12 +976,181 @@ html[data-keyboard="true"] .keyboard-rail {
   color: rgba(255, 255, 255, 0.45);
 }
 .minimap-name-label {
-  font-family: var(--font-nunito), sans-serif;
+  font-family: var(--font-bricolage), var(--font-nunito), sans-serif;
+  font-weight: 800;
+  font-size: clamp(1.3rem, 3.2vw, 2.25rem);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  /* "Mini-Game" broke at its hyphen in a narrow column. */
+  white-space: nowrap;
+}
+
+/* --- the rest of the Atlas ---
+   Flat, square and monochrome, and every part of that is a correction. The
+   menu that came before was a rounded, frosted, navy-and-orange panel -- "it
+   looks like the typical AI slop you make. Avoid this aesthetic for the entire
+   website. No frosted glass, no thinned border and the color scheme you always
+   use." So: no border-radius, no backdrop-filter, hairline rules for
+   structure, and orange only to say "you are here" or "this one". */
+
+/* The small caps used for everything that is not a destination. */
+.atlas-more button,
+.atlas-back,
+.atlas-setting-name,
+.atlas-toggle,
+.atlas-choice span {
+  font: inherit;
+  font-size: 0.74rem;
   font-weight: 700;
-  font-size: clamp(1.3rem, 3.4vw, 2.1rem);
-  letter-spacing: -0.01em;
+  letter-spacing: 0.13em;
   text-transform: uppercase;
 }
+
+.atlas-more {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-left: 14px;
+  color: rgba(255, 255, 255, 0.4);
+}
+.atlas-more button {
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+  cursor: pointer;
+}
+.atlas-more button:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px }
+.atlas-more button:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
+
+/* About, How to and Found, in place of the destinations. */
+.atlas-panel { display: flex; flex-direction: column; min-height: 0; max-width: 560px }
+.atlas-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+.atlas-panel-head h2 {
+  margin: 0;
+  font-family: var(--font-bricolage), var(--font-nunito), sans-serif;
+  font-size: clamp(1.6rem, 2.8vw, 2.25rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: #fff;
+}
+.atlas-back {
+  padding: 0.5rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  cursor: pointer;
+}
+.atlas-back:hover { color: #fff; border-color: #d25a1a }
+.atlas-back:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
+.atlas-panel-body { overflow-y: auto; padding: 18px 6px 4px 0; overscroll-behavior: contain }
+
+.atlas-prose p { margin: 0 0 1rem; font-size: 0.95rem; line-height: 1.65; color: rgba(255, 255, 255, 0.8) }
+.atlas-prose p:last-child { margin-bottom: 0 }
+
+.atlas-guide { margin: 0 }
+.atlas-guide > div {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 4px 18px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.atlas-guide > div:first-child { border-top: 0; padding-top: 0 }
+.atlas-guide dt { font-weight: 700; color: #fff }
+.atlas-guide dd { margin: 0; color: rgba(255, 255, 255, 0.72) }
+
+.atlas-found { margin: 0; padding: 0; list-style: none }
+.atlas-found li { padding: 13px 0; border-top: 1px solid rgba(255, 255, 255, 0.1) }
+.atlas-found li:first-child { border-top: 0; padding-top: 0 }
+.atlas-found-head { display: flex; align-items: baseline; gap: 10px; color: #fff }
+.atlas-found-head strong { font-size: 0.95rem; font-weight: 700 }
+.atlas-found li[data-found="false"] strong { color: rgba(255, 255, 255, 0.42) }
+.atlas-found-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.5);
+}
+.atlas-found li[data-found="true"] .atlas-found-count { color: #ff8a3d }
+.atlas-found p { margin: 5px 0 0; font-size: 0.82rem; line-height: 1.5; color: rgba(255, 255, 255, 0.58) }
+.atlas-found-bar { height: 2px; margin-top: 9px; background: rgba(255, 255, 255, 0.14) }
+.atlas-found-bar > div { height: 100%; background: #fff }
+
+/* The switches along the foot. */
+.atlas-bar {
+  position: fixed;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 44px;
+  padding: 16px calc(2rem + var(--safe-right, 0px)) calc(16px + var(--safe-bottom, 0px)) calc(2rem + var(--safe-left, 0px));
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+.minimap-stage[data-open="true"] .atlas-bar { pointer-events: auto }
+.atlas-setting { display: flex; align-items: center; gap: 14px; min-height: 36px }
+.atlas-setting-name { color: rgba(255, 255, 255, 0.55) }
+.atlas-choices { display: flex; border: 1px solid rgba(255, 255, 255, 0.3) }
+.atlas-choice { position: relative; cursor: pointer }
+.atlas-choice + .atlas-choice { border-left: 1px solid rgba(255, 255, 255, 0.3) }
+.atlas-choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer }
+.atlas-choice span { display: block; padding: 7px 12px; color: rgba(255, 255, 255, 0.78); white-space: nowrap }
+.atlas-choice:hover span { color: #fff; background: rgba(255, 255, 255, 0.08) }
+.atlas-choice input:checked + span { background: #fff; color: #0c0c0c }
+.atlas-choice input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px }
+.atlas-toggle {
+  min-width: 56px;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+  cursor: pointer;
+}
+.atlas-toggle[aria-checked="true"] { background: #fff; border-color: #fff; color: #0c0c0c }
+.atlas-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
+.atlas-found-button {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-left: auto;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+.atlas-found-total {
+  font-family: var(--font-bricolage), var(--font-nunito), sans-serif;
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.atlas-found-button:hover .atlas-found-total,
+.atlas-found-button[aria-pressed="true"] .atlas-found-total { color: #ff8a3d }
+.atlas-found-button:focus-visible { outline: 2px solid #fff; outline-offset: 4px }
+
 
 .minimap-close {
   position: fixed;
@@ -981,14 +1176,55 @@ html[data-keyboard="true"] .keyboard-rail {
 .minimap-close:hover { color: #fff; border-color: #d25a1a }
 .minimap-close:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
 
-/* Narrow or short viewports stack the map over the names. The widget itself is
-   desktop-only, but the overlay still has to survive a small window. */
-@media (max-width: 760px), (max-height: 560px) {
-  .minimap-stage-panel { flex-direction: column; gap: 18px }
-  .minimap-stage-map { flex: 0 0 auto; width: min(58vh, 92vw) }
-  .minimap-names { flex-direction: row; flex-wrap: wrap; justify-content: center }
-  .minimap-name-label { font-size: 1rem }
+/* A phone, or any narrow window: the map, then the destinations, then the
+   switches, one under another and scrolled as one page. */
+@media (max-width: 760px) {
+  .minimap-stage[data-open="true"] {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: calc(4.25rem + var(--safe-top, 0px)) calc(1.25rem + var(--safe-right, 0px)) 0 calc(1.25rem + var(--safe-left, 0px));
+  }
+  .minimap-stage[data-open="true"] .minimap-scrim { position: fixed }
+  .minimap-stage-panel { flex-direction: column; align-items: stretch; gap: 14px; flex: 0 0 auto }
+  .minimap-stage-map { flex: 0 0 auto; width: min(100%, 58vh); align-self: center }
+  /* The list right under the map names them all; on a map this small the
+     names over it would only pile up. Only where you are, and what is
+     pointed at. */
+  .minimap-stage[data-open="true"] .minimap-stop-name { opacity: 0 }
+  .minimap-stage[data-open="true"] .minimap-stop[data-here="true"] .minimap-stop-name,
+  .minimap-stage[data-open="true"] .minimap-stop[data-active="true"] .minimap-stop-name { opacity: 1 }
+  .atlas-side { max-height: none }
+  .minimap-names { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px }
+  .minimap-name { padding: 10px 8px }
+  .minimap-name-label { font-size: 1.15rem }
+  .atlas-more { padding-left: 8px }
+  .atlas-guide > div { grid-template-columns: 1fr }
+  .atlas-bar {
+    position: relative;
+    flex: 0 0 auto;
+    gap: 14px 24px;
+    margin: 18px calc(-1.25rem - var(--safe-right, 0px)) 0 calc(-1.25rem - var(--safe-left, 0px));
+    padding-left: calc(1.25rem + var(--safe-left, 0px));
+    padding-right: calc(1.25rem + var(--safe-right, 0px));
+  }
+  .atlas-found-button { margin-left: 0 }
+  /* Quality's four choices take a row of their own, shared out evenly. */
+  .atlas-setting:has(.atlas-choices) { flex-wrap: wrap; flex-basis: 100%; gap: 8px }
+  .atlas-choices { flex: 1 1 100% }
+  .atlas-choice { flex: 1 1 auto }
+  .atlas-choice span { padding: 9px 4px; text-align: center }
 }
+/* Short and wide, like a phone on its side: the map gives up some height. */
+@media (min-width: 761px) and (max-height: 560px) {
+  .minimap-stage-map { flex-basis: min(62vh, 820px) }
+  .atlas-side { max-height: 62vh }
+  .minimap-name { padding: 6px 12px }
+  .minimap-name-label { font-size: 1.15rem }
+}
+
 
 @media (prefers-reduced-motion: reduce) {
   /* The grow is skipped in MinimapStage (duration 0), so there is nothing to
@@ -1232,13 +1468,8 @@ html[data-keyboard="true"] .keyboard-rail {
 }
 
 /* ---------------------------------------------------------------------------
-   The menu: a 56px button in the top-right row, and a centred tabbed modal.
-
-   The button deliberately matches SoundToggle's footprint exactly, because
-   it sits in the same flex row. The panel used to be a dropdown inside that
-   row and in normal flow, so opening it grew the row and pushed the
-   day/night cube down the screen -- the modal is a sibling of the row and
-   cannot do that.
+   The menu button, in the top-right row. It opens the Atlas (see the
+   minimap section), which is where the menu's contents went.
    --------------------------------------------------------------------------- */
 .site-menu-button {
   position: relative;
@@ -1284,258 +1515,6 @@ html[data-keyboard="true"] .keyboard-rail {
   box-shadow: 0 1px 4px rgba(8, 12, 20, 0.4);
 }
 
-/* The sound toggle has to stay mounted whether the menu is open or not --
-   it owns three Howl ambient beds and unmounting it tears the audio down.
-   While the settings tab is not showing it, it lives here: present in the
-   document, out of the picture, and not reachable by tab. */
-.site-menu-keep {
-  position: fixed;
-  left: -9999px;
-  top: 0;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-/* --- the menu modal -------------------------------------------------------
-   Flat, square and monochrome, and every part of that is a correction.
-   What stood here was a rounded, frosted, navy-and-orange panel -- "it looks
-   like the typical AI slop you make. Avoid this aesthetic for the entire
-   website. No frosted glass, no thinned border and the color scheme you
-   always use."
-   So: no border-radius anywhere, no backdrop-filter, no translucent panel
-   over a blurred scene, and no accent colour beyond the one red on the close
-   button. The only decoration is a hairline rule set a few pixels in from the
-   panel edge, which is the reference's own device. */
-
-.menu-scrim {
-  position: fixed;
-  inset: 0;
-  /* Above every other overlay on the page. It can afford to be, now that the
-     modal is rendered at the body rather than inside the chrome row's own
-     stacking context -- see the note in SiteMenu. */
-  z-index: 200;
-  display: grid;
-  place-items: center;
-  padding: 1.25rem;
-  /* FULLY TRANSPARENT, AND STILL A WALL. The scene behind stays sharp and
-     undimmed -- "the background doesn't need to be blurred, like in the
-     image" -- but this element covers the viewport, so every pointer event
-     lands here instead of on the canvas: "nothing behind the modal should be
-     able to be interacted with". */
-  background: transparent;
-}
-
-.menu-shell {
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 940px);
-  max-height: min(90dvh, 660px);
-}
-
-.menu-panel {
-  position: relative;
-  display: flex;
-  /* ONE HEIGHT FOR EVERY TAB. The panel is centred, so a height of its own for
-     each would move the tabs out from under the cursor as they are clicked. */
-  flex: 0 1 540px;
-  min-height: 0;
-  /* No padding: the picture runs to the panel's edge and the tab strip sits
-     flush on it. Only the reading column carries any inset of its own. */
-  padding: 0;
-  background: #0c0c0c;
-  color: #ededed;
-  font-family: var(--font-nunito), system-ui, sans-serif;
-}
-
-/* The hairline, a few pixels in from the edge. Drawn as an overlay rather
-   than as a border so it cannot take part in layout or be pushed around by
-   the contents. */
-.menu-panel::after {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.26);
-  pointer-events: none;
-}
-
-/* --- the picture, on the left ------------------------------------------- */
-.menu-figure {
-  flex: 0 0 44%;
-  position: relative;
-  overflow: hidden;
-  background: #070707;
-}
-.menu-figure > *, .menu-object { position: absolute; inset: 0 }
-.menu-object[hidden] { display: none }
-.menu-figure img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-/* --- the reading column -------------------------------------------------- */
-.menu-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.menu-tabs {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 6px;
-  /* FLUSH ON THE PANEL, AND OVER THE TEXT COLUMN.
-     The row used to float 8px clear of the rectangle and start at its far
-     left, above the picture. The reference has it sitting directly on the
-     top edge of the RIGHT-hand column -- so no gap, and the row is pushed
-     across by the width of the figure beside it. */
-  margin-bottom: 0;
-  margin-left: 44%;
-}
-
-.menu-tab {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.26);
-  background: #0c0c0c;
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-}
-.menu-tab:hover { color: #fff; background: #1c1c1c }
-/* The selected tab inverts, which is the only way a detached button can say
-   "this one" without a shared edge to sit flush against. */
-.menu-tab[data-on="true"] { background: #fff; border-color: #fff; color: #0c0c0c }
-.menu-tab:focus-visible { outline: 1px solid #fff; outline-offset: 2px }
-
-.menu-close { margin-left: auto; color: #e2554b; border-color: rgba(226, 85, 75, 0.55) }
-.menu-close:hover { background: #e2554b; border-color: #e2554b; color: #fff }
-
-.menu-body {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 20px 22px 22px;
-}
-
-.menu-title {
-  margin: 0 0 14px;
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-
-/* --- settings ------------------------------------------------------------ */
-.menu-rows {
-  margin: 0;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 2px 16px;
-}
-.menu-rows dt {
-  padding: 11px 0;
-  font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.72);
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-.menu-rows dt:first-of-type { border-top: 0 }
-.menu-rows dd {
-  margin: 0;
-  justify-self: end;
-  padding: 5px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-.menu-rows dd:first-of-type { border-top: 0 }
-.menu-audio { display: flex; align-items: center; min-height: 34px }
-
-/* The four levels, in one strip under their label: four words do not fit
-   beside it on a phone. */
-.menu-rows #menu-quality { grid-column: 1 / -1 }
-.menu-rows .menu-wide { grid-column: 1 / -1; justify-self: stretch; border-top: 0; padding: 0 }
-.menu-choices { display: flex; border: 1px solid rgba(255, 255, 255, 0.3) }
-.menu-choice { flex: 1 1 auto; position: relative; cursor: pointer }
-.menu-choice + .menu-choice { border-left: 1px solid rgba(255, 255, 255, 0.3) }
-.menu-choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer }
-.menu-choice span {
-  display: block;
-  padding: 11px 8px;
-  text-align: center;
-  font-size: 0.82rem;
-  white-space: nowrap;
-  color: rgba(255, 255, 255, 0.72);
-}
-.menu-choice:hover span { color: #fff; background: #1c1c1c }
-.menu-choice input:checked + span { background: #fff; color: #0c0c0c }
-.menu-choice input:focus-visible + span { outline: 1px solid #fff; outline-offset: 2px }
-
-/* --- achievements -------------------------------------------------------- */
-.menu-count {
-  margin: -6px 0 16px;
-  font-size: 0.76rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.5);
-  font-variant-numeric: tabular-nums;
-}
-.menu-achievements { margin: 0; padding: 0; list-style: none }
-.menu-achievements li { padding: 13px 0; border-top: 1px solid rgba(255, 255, 255, 0.1) }
-.menu-achievements li:first-child { border-top: 0; padding-top: 0 }
-.menu-achievement-head { display: flex; align-items: baseline; gap: 10px }
-.menu-achievement-head strong { font-size: 0.93rem; font-weight: 700 }
-.menu-achievement-count {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.76rem;
-  font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.5);
-}
-.menu-achievements li[data-found="false"] strong { color: rgba(255, 255, 255, 0.42) }
-.menu-achievements li[data-found="true"] .menu-achievement-count { color: #fff }
-.menu-achievements p { margin: 5px 0 0; font-size: 0.8rem; line-height: 1.5; color: rgba(255,255,255,0.56) }
-
-.menu-bar { height: 2px; margin-top: 9px; background: rgba(255, 255, 255, 0.14) }
-.menu-bar > div { height: 100%; background: #fff }
-
-/* --- welcome, and about --------------------------------------------------- */
-.menu-tip { margin: 0 0 20px; font-size: 0.9rem; line-height: 1.65; color: rgba(255,255,255,0.78) }
-.menu-guide { margin: 0 }
-.menu-guide > div {
-  display: grid;
-  grid-template-columns: 8.5rem 1fr;
-  gap: 2px 18px;
-  padding: 11px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 0.88rem;
-  line-height: 1.45;
-}
-.menu-guide dt { font-weight: 700 }
-.menu-guide dd { margin: 0; color: rgba(255, 255, 255, 0.72) }
-.menu-about p { margin: 0 0 1rem; font-size: 0.9rem; line-height: 1.65; color: rgba(255,255,255,0.78) }
-.menu-about p:last-child { margin-bottom: 0 }
-
-/* On a narrow screen the picture goes above the reading column rather than
-   beside it -- a 44% column of a phone's width is a stamp, not a picture. */
-@media (max-width: 720px) {
-  .menu-panel { flex-direction: column; flex-basis: 600px; max-height: 88dvh }
-  .menu-main { min-height: 0 }
-  .menu-guide > div { grid-template-columns: 7.4rem 1fr }
-  .menu-figure { flex: 0 0 150px }
-  /* Cropped to a strip here, and a centred strip of a portrait is a chest. */
-  .menu-figure img[src$="about.jpg"] { object-position: 50% 14% }
-  /* The columns stack here, so there is no right-hand column to sit over --
-     the tabs go back to the left edge. */
-  .menu-tabs { margin-left: 0 }
-}
-
 /* --- the toast ----------------------------------------------------------- */
 .achievement-toast {
   position: fixed;
@@ -1545,7 +1524,7 @@ html[data-keyboard="true"] .keyboard-rail {
   width: min(72vw, 250px);
   padding: 12px 14px;
   /* Flat, square and solid, to match the menu -- no frosted glass, no
-     rounded corners, no orange rule. See the note above .menu-scrim. */
+     rounded corners, no orange rule. See the note above .atlas-more. */
   background: #0c0c0c;
   border: 1px solid rgba(255, 255, 255, 0.26);
   pointer-events: none;
@@ -1566,7 +1545,6 @@ html[data-keyboard="true"] .keyboard-rail {
 
 @media (prefers-reduced-motion: reduce) {
   .site-menu-bars span,
-  .site-menu-panel,
   .achievement-toast { transition: none }
 }
 

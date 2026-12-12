@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react"
 import * as THREE from "three"
 import { useThree } from "@react-three/fiber"
 
+import { facet } from "@/helpers/facet"
 import { useGLTF } from "@/helpers/useGLTF"
 import { PRESETS } from "@/components/canvas/environmentPresets"
 import {
@@ -45,12 +46,50 @@ const DROP = new Set([
   "group1945116984",
 ])
 
-/** The sea, flat.
+/** The sea, cut into the same small uneven triangles as the real one, each a
+ *  shade of the hour's own sea and none of them moving.
  *
- *  Not the sea's own material: that one is never still, and this canvas is deliberately a still (see frameloop="demand" at
- *  the mount site). A flat colour is also what a map wants -- the point of the
- *  water here is to say where the land stops. */
-const SEA_COLOR = "#8fc4d2"
+ *  Not the sea's own material: that one is never still, and this canvas is a
+ *  still (see frameloop="demand" at the mount site). It was one flat pale blue
+ *  at every hour, which read as unfinished beside the faceted island on it and
+ *  stayed noon-blue at midnight. Unlit, so the colours are the ones written. */
+const SEA_FACETS = { unit: 0.084, edge: 3.4 }
+/** How the shades are spread: most triangles near the middle tone, a few out
+ *  toward the light and dark ends. */
+const SEA_SPREAD = 1.6
+
+const seaShade = new THREE.Color()
+
+/** What the map adds to the hour's own fill light, and how far the light from
+ *  below takes on the colour of the sea. */
+const MAP_FILL = { ambient: 0.25, hemi: 1.1 }
+const MAP_BOUNCE = 0.55
+/** How bright the sea is drawn, per hour. Unlit, it would otherwise be as
+ *  bright at night as at noon, and glow beside an island in moonlight. Night's
+ *  island gets a little more fill to meet it. */
+const MAP_HOUR: Record<keyof typeof PRESETS, { sea: number; fill: number }> = {
+  dawn: { sea: 0.9, fill: 0 },
+  day: { sea: 1, fill: 0 },
+  evening: { sea: 0.92, fill: 0 },
+  night: { sea: 0.3, fill: 0.5 },
+}
+
+/** Paints each triangle of the faceted sea from its own random number, which
+ *  facet() leaves in the fourth slot of `aFace`. */
+function paintSea(geometry: THREE.BufferGeometry, preset: (typeof PRESETS)[keyof typeof PRESETS], level: number) {
+  const face = geometry.getAttribute("aFace")
+  const color = geometry.getAttribute("color") as THREE.BufferAttribute
+  const dark = new THREE.Color(preset.seaDark)
+  const tone = new THREE.Color(preset.seaTone)
+  const light = new THREE.Color(preset.seaLight)
+  for (let i = 0; i < face.count; i++) {
+    const t = face.getW(i) * 2 - 1
+    const lean = Math.sign(t) * Math.pow(Math.abs(t), SEA_SPREAD)
+    seaShade.copy(tone).lerp(lean < 0 ? dark : light, Math.abs(lean)).multiplyScalar(level)
+    color.setXYZ(i, seaShade.r, seaShade.g, seaShade.b)
+  }
+  color.needsUpdate = true
+}
 
 /** Matches Scene.tsx's own
  *  `<Merged scale={3} position={[0,-5.5,0]} rotation={[0,ISLAND_ROTATION_Y,0]}>`.
@@ -91,7 +130,7 @@ export function MiniIsland({ phase }: { phase: keyof typeof PRESETS }) {
     })
     for (const o of doomed) o.parent?.remove(o)
 
-    const sea = new THREE.MeshBasicMaterial({ color: SEA_COLOR })
+    const sea = new THREE.MeshBasicMaterial({ vertexColors: true })
     copy.traverse((o) => {
       const mesh = o as THREE.Mesh
       if (!mesh.isMesh) return
@@ -99,7 +138,14 @@ export function MiniIsland({ phase }: { phase: keyof typeof PRESETS }) {
       // shadow-map pass that renders into nothing.
       mesh.castShadow = false
       mesh.receiveShadow = false
-      if (o.name === "New_Water") mesh.material = sea
+      if (o.name === "New_Water") {
+        // The clone shares the original's geometry, so the faceted copy is
+        // put on the clone alone and the running sea is not touched.
+        const faceted = facet(mesh.geometry, SEA_FACETS)
+        faceted.setAttribute("color", new THREE.BufferAttribute(new Float32Array(faceted.getAttribute("position").count * 3), 3))
+        mesh.geometry = faceted
+        mesh.material = sea
+      }
     })
 
     return copy
@@ -113,6 +159,8 @@ export function MiniIsland({ phase }: { phase: keyof typeof PRESETS }) {
       const mesh = o as THREE.Mesh
       if (mesh.isMesh && (mesh.material as THREE.Material)?.type === "MeshBasicMaterial") {
         (mesh.material as THREE.Material).dispose()
+        // And the faceted sea it was put on, which is this component's too.
+        mesh.geometry.dispose()
       }
     })
   }, [model])
@@ -123,6 +171,8 @@ export function MiniIsland({ phase }: { phase: keyof typeof PRESETS }) {
   // without these the widget keeps displaying whatever was on screen when it
   // last happened to render.
   useEffect(() => {
+    const water = model.getObjectByName("New_Water") as THREE.Mesh | undefined
+    if (water) paintSea(water.geometry, PRESETS[phase], MAP_HOUR[phase].sea)
     invalidate()
     // And again on the next frame. Under "demand" the single render triggered
     // here can land before the light rig's own commit has been applied, and
@@ -134,14 +184,19 @@ export function MiniIsland({ phase }: { phase: keyof typeof PRESETS }) {
   }, [model, phase, invalidate])
 
   const p = PRESETS[phase]
+  const ground = useMemo(() => new THREE.Color(PRESETS[phase].hemiGround).lerp(new THREE.Color(PRESETS[phase].seaLight), MAP_BOUNCE), [phase])
   return (
     <>
       {/* The same three roles MinimapRenderer's capture rig used, and for the
           reason its docstring gives: the rim and kick lights in the real scene
           exist to separate a subject from a background at eye level, which
           means nothing looking down at a model of the place. */}
-      <ambientLight color={p.ambientColor} intensity={p.ambientIntensity} />
-      <hemisphereLight color={p.hemiSky} groundColor={p.hemiGround} intensity={p.hemiIntensity} />
+      {/* Brighter than the island's own fill, and bounced up off the sea. The
+          real island is lit by its environment as well as these, and this
+          canvas has no environment, so on the island's numbers alone every
+          face turned away from the sun went black. */}
+      <ambientLight color={p.ambientColor} intensity={p.ambientIntensity + MAP_FILL.ambient} />
+      <hemisphereLight color={p.hemiSky} groundColor={ground} intensity={p.hemiIntensity + MAP_FILL.hemi + MAP_HOUR[phase].fill} />
       <directionalLight color={p.dirColor} intensity={p.dirIntensity} position={[p.dirX, p.dirY, p.dirZ]} />
       <primitive object={model} scale={ISLAND_SCALE} position={ISLAND_POSITION} rotation={ISLAND_ROTATION} />
     </>

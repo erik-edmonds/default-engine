@@ -9,6 +9,7 @@ import {
   VISION_FADE_SECONDS,
   VISION_FLOOD_SECONDS,
   VISION_IDLE_SECONDS,
+  VISION_SMALLEST_PX,
   visionRadius,
 } from "@/config/vision"
 import { cursorScreen, isPointerOverChrome, pointerState } from "@/helpers/cursor"
@@ -20,6 +21,8 @@ import {
   visionHandle,
   visionHandleNode,
   visionNameNode,
+  visionOn,
+  visionSize,
 } from "@/helpers/vision"
 import { VisionPass } from "@/lib/vision/pass"
 
@@ -37,6 +40,9 @@ export function VisionLens({ few }: { few: boolean }) {
 
 /** How fast the circle opens and shuts, and catches the cursor back up. */
 const GROW_LAMBDA = 9
+/** How closely the circle follows a pinch: quick, but smoothing over the
+ *  steps a trackpad reports it in. */
+const SIZE_LAMBDA = 16
 const CATCH_UP_SECONDS = 0.5
 /** From his feet to about his chest. */
 const ERIK_HEIGHT = 1
@@ -70,10 +76,11 @@ class Driver {
   step({ scene, camera, size }: RootState, delta: number, coarse: boolean) {
     const dt = Math.min(delta, 0.05)
     const allowed = visionAllowed()
+    const on = visionOn()
     const flooded = visionFlooded()
     const still = prefersReducedMotion()
 
-    this.look(scene, camera, size, dt, allowed, coarse, still)
+    this.look(scene, camera, size, dt, allowed && on, coarse, still)
     const going = this.drift === "going"
 
     // ---- where
@@ -95,9 +102,10 @@ class Driver {
 
     // ---- how big
     const here = going || (coarse ? held !== null : cursorScreen.started && pointerState.inWindow && !isPointerOverChrome())
-    this.grow = THREE.MathUtils.damp(this.grow, allowed && here ? 1 : 0, GROW_LAMBDA, dt)
+    this.grow = THREE.MathUtils.damp(this.grow, allowed && on && here ? 1 : 0, GROW_LAMBDA, dt)
     if (this.grow < 0.004) this.grow = 0
-    const small = visionRadius(size.width, size.height) * this.grow
+    visionSize.now = THREE.MathUtils.damp(visionSize.now, visionSize.want, SIZE_LAMBDA, dt)
+    const small = Math.max(VISION_SMALLEST_PX, visionRadius(size.width, size.height) * visionSize.now) * this.grow
 
     if (still) {
       vision.all = toward(vision.all, flooded ? 1 : 0, dt / VISION_FADE_SECONDS)

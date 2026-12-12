@@ -117,6 +117,18 @@ export function Beacon({ route = "/", onActivate }: BeaconProps) {
   useFrame((_, delta) => {
     const mat = material.current
     if (!mat) return
+    // ON TOP OF EVERYTHING once it is on the screen with you. Drawn last and
+    // without the depth test, so a tree or a cliff the camera passes cannot
+    // cut into it. Transparent so that it goes in the pass after the clouds
+    // too, which are themselves see-through. Swapped only on the change: the
+    // switch to transparent means a different program.
+    const front = opticsRun.front
+    if (mat.depthTest === front) {
+      mat.depthTest = !front
+      mat.transparent = front
+      mat.needsUpdate = true
+      if (mesh.current) mesh.current.renderOrder = front ? 1000 : 0
+    }
     if (lensLive.thinking) WANT.copy(BUSY_COLOR)
     else if (lensLive.open) WANT.copy(ACTIVE_COLOR)
     else if (opticsRun.hovered) WANT.copy(HOVER_COLOR)

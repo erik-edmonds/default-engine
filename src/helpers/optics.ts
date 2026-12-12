@@ -81,6 +81,12 @@ export const opticsRun = {
   /** Has the beacon already left its base this session? */
   airborne: false,
 
+  /** The beacon has left the island for the screen, so nothing in the world
+   *  may stand in front of it. False on its base and while it is still
+   *  circling the island, where being hidden by a tree is right. Written by
+   *  BeaconCompanion, read by Beacon. */
+  front: false,
+
   /** Has the island already been surveyed this session?
    *
    *  ONCE ONLY. The sweep is a seven-second set piece with a camera move in

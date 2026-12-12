@@ -18,8 +18,9 @@
  *  through the same heading the camera is using. */
 export interface MinimapPoint {
   el: HTMLElement
-  /** `null` means "wherever the visitor is" -- the orange dot. */
-  world: { x: number; z: number } | null
+  /** `null` means "wherever the visitor is". `y` lifts it off the ground: see
+   *  worldToMap. */
+  world: { x: number; y?: number; z: number } | null
 }
 
 const points = new Set<MinimapPoint>()

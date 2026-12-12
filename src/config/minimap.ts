@@ -108,10 +108,12 @@ export const MAP_GROUND = 0xe6e9ea
  *  it: the ground projected pixel-for-pixel as it had from straight overhead.
  *  If this factor ever disappears from here again, check the frustum first.
  *
- *  Height is still absent, and still on purpose. An orthographic camera
- *  displaces a point by `h * sin(tilt)`, so only things standing UP lean -- the
- *  hills and the trees, which is the point -- while the ground, and therefore
- *  every marker and the camera's own dot, stays exact.
+ *  HEIGHT IS OPTIONAL. An orthographic camera displaces a point by
+ *  `h * sin(tilt)` up the frame, which is what makes the hills and the trees
+ *  stand up. A marker for something on a hilltop has to be lifted by the same
+ *  amount or it sits on the sea in front of the rock it belongs to, which is
+ *  how the destinations used to look: placed on the ground under them, and so
+ *  floating. Leave `y` at 0 for a point on the ground.
  *
  *  `heading` swings the map round the island so the miniature is seen from the
  *  side the visitor is standing on. It is the azimuth of the map camera about
@@ -127,14 +129,14 @@ export const MAP_GROUND = 0xe6e9ea
  *    camera x =  dx*cos h - dz*sin h
  *    camera y = -cos t * (dx*sin h + dz*cos h)
  *  which is what the two lines below are. */
-export function worldToMap(x: number, z: number, heading = 0) {
+export function worldToMap(x: number, z: number, heading = 0, y = 0) {
   const dx = x - MAP_CENTER_X
   const dz = z - MAP_CENTER_Z
   const ch = Math.cos(heading)
   const sh = Math.sin(heading)
   return {
     u: (dx * ch - dz * sh + MAP_HALF_EXTENT) / (MAP_HALF_EXTENT * 2),
-    v: ((dx * sh + dz * ch) * MAP_TILT_COS + MAP_HALF_EXTENT) / (MAP_HALF_EXTENT * 2),
+    v: ((dx * sh + dz * ch) * MAP_TILT_COS - y * MAP_TILT_SIN + MAP_HALF_EXTENT) / (MAP_HALF_EXTENT * 2),
   }
 }
 

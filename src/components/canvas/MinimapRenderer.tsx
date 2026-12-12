@@ -70,7 +70,7 @@ export function MinimapMarker() {
     if (points.size === 0) return
     for (const point of points) {
       const world = point.world ?? camera.position
-      const { u, v } = worldToMap(world.x, world.z, published.current)
+      const { u, v } = worldToMap(world.x, world.z, published.current, point.world?.y ?? 0)
       // Clamped rather than hidden: the camera can sit a little outside the
       // square during a wide flight, and a dot that blinks out mid-journey
       // reads as broken. Far outside -- the sky journey, 100 units up -- the

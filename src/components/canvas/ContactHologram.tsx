@@ -50,9 +50,9 @@ import { useSfx } from "@/helpers/useSfx"
 
 /** How you reach Erik: a rune stone on the moon island with light burning
  *  out of its carvings, and an icon built of stone grains standing over it. The
- *  cursor parts the grains; they always come back. Arrows either side turn to
- *  the next icon, and the bracketed word underneath is the link. Nothing else
- *  is. The other words only bring theirs round.
+ *  cursor parts the grains; they always come back. The words underneath sit
+ *  on a drum: the bracketed one in front is the link, and pressing either of
+ *  the others turns the drum to bring it round.
  *
  *  While you are here the rest of the world goes dark and two lamps come up on
  *  it. See helpers/stage.ts.
@@ -73,8 +73,6 @@ const live = {
   awake: false,
   /** The rune light, 0 to 1. */
   seam: 1,
-  /** How far out the arrows stand. */
-  spread: 2.1,
   /** How far apart the words are, and how big. */
   step: 1.26,
   type: 1,
@@ -82,6 +80,17 @@ const live = {
   show: 0,
   veil: 0,
 }
+
+/** Where the drum of words has turned to, in words, and where it is headed.
+ *  Never wrapped, so a turn from the last word to the first is one more step
+ *  the same way and not a spin back through all of them. */
+const drum = { turn: 0, target: 0 }
+/** How quickly the drum comes round. */
+const DRUM_LAMBDA = 7
+/** How far round the drum one word is, in radians. The word either side of
+ *  the front one then stands one `live.step` out, and a word is turned out of
+ *  sight behind the row's fade before it crosses to the other end. */
+const DRUM_ANGLE = 0.5
 
 /** When something in here was last pressed, and when the icon last changed.
  *  Shared, because one click can arrive twice at two different things: the
@@ -676,9 +685,6 @@ function Rule({
 
 // Everything from here down lies in the plane of the SCREEN: across and up as
 // the viewer sees them, and toward the viewer. See Hud below.
-const ARROW_Y = 0.97
-const ARROW_Z = 0.75
-const ARROW_OPACITY = 0.5
 const LABEL_SIZE = 0.088
 const LABEL_TRACKING = 0.02
 const LABEL_Y = -0.98
@@ -687,32 +693,6 @@ const LABEL_Z = 1.43
 /** How strong a word that is not the link is at its near end. It is nothing by
  *  its far one: see rowMaterial. */
 const LABEL_FAINT = 0.5
-
-/** A rule and half a tip. Barely there, on purpose. */
-function Arrow({ side, onPress }: { side: -1 | 1; onPress: () => void }) {
-  const group = useRef<THREE.Group>(null)
-  const hot = useRef(false)
-  const lift = useRef(ARROW_OPACITY)
-  const { line, edge } = useInk()
-  const inks = useRef({ line, edge })
-  useFrame((_, delta) => {
-    if (live.show <= 0 || !group.current) return
-    const ink = inks.current
-    ink.line.color.lerp(hot.current ? EMBER : BRIGHT, 1 - Math.exp(-12 * delta))
-    lift.current = THREE.MathUtils.damp(lift.current, hot.current ? 1 : ARROW_OPACITY, 12, delta)
-    ink.line.opacity = ink.edge.opacity = lift.current * live.show
-    const x = side * (live.spread + (hot.current ? 0.06 : 0))
-    group.current.position.x = THREE.MathUtils.damp(group.current.position.x, x, 10, delta)
-  })
-  return (
-    <group ref={group} position={[side * live.spread, ARROW_Y, ARROW_Z]}>
-      <Press size={[0.8, 0.5]} onPress={onPress} hotRef={hot}>
-        <Rule length={0.5} at={[0, 0]} ink={{ line, edge }} />
-        <Rule length={0.14} at={[side * 0.2, 0.04]} angle={side * -0.68} ink={{ line, edge }} />
-      </Press>
-    </group>
-  )
-}
 
 /** Geist Mono advances 0.6em a letter, so a width needs no measuring. */
 const labelWidth = (label: string) => label.length * LABEL_SIZE * (0.6 + LABEL_TRACKING)
@@ -743,6 +723,17 @@ function rowMaterial() {
   return material
 }
 
+/** `n` into the run from -half to +half, so every word has one place on the
+ *  drum and crosses to the other end only out of sight at the back. */
+const aroundDrum = (n: number, count: number) => ((((n + count / 2) % count) + count) % count) - count / 2
+
+/** Bring word `index` round to the front: the short way, from wherever the
+ *  drum is already headed. */
+function turnDrumTo(index: number, count: number) {
+  pressed.switched = performance.now()
+  drum.target += aroundDrum(index - drum.target, count)
+}
+
 function Label({ index, active, onPress }: { index: number; active: number; onPress: () => void }) {
   const { label } = CONTACT_ICONS[index]
   const group = useRef<THREE.Group>(null)
@@ -761,25 +752,33 @@ function Label({ index, active, onPress }: { index: number; active: number; onPr
     const node = group.current
     const type = text.current
     if (live.show <= 0 || !node || !type) return
-    const x = slot * live.step
+    // ONE TURN FOR THE WHOLE ROW, so the words move together as a drum and no
+    // word ever jumps: each is placed from the shared turn rather than chasing
+    // a slot of its own. The one leaving one end crosses to the other only at
+    // the back, where the row's fade has already taken it.
+    const around = aroundDrum(index - drum.turn, count)
+    const angle = around * DRUM_ANGLE
+    const radius = live.step / Math.sin(DRUM_ANGLE)
+    node.position.x = radius * Math.sin(angle)
+    node.position.z = LABEL_Z + radius * (Math.cos(angle) - 1)
+    node.rotation.y = angle
     node.scale.setScalar(live.type)
-    // The one going off one end and back on at the other would otherwise
-    // slide through the middle, across the word being read.
-    if (Math.abs(x - node.position.x) > live.step * 1.5) {
-      node.position.x = x
-      fade.current = 0
-    }
-    node.position.x = THREE.MathUtils.damp(node.position.x, x, 9, delta)
-    fade.current = THREE.MathUtils.damp(fade.current, slot === 0 ? 1 : LABEL_FAINT, 9, delta)
-    type.fillOpacity = fade.current * live.show
+    const front = 1 - Math.min(1, Math.abs(around))
+    fade.current = THREE.MathUtils.damp(fade.current, LABEL_FAINT + (1 - LABEL_FAINT) * front, 14, delta)
+    // Gone before it reaches the back, whatever the row's fade makes of a long
+    // word in a narrow window, so the crossing is never seen.
+    const back = 1 - THREE.MathUtils.smoothstep(Math.abs(around), 1.05, 1.45)
+    type.fillOpacity = fade.current * back * live.show
     // Only the word that is the link has an edge at all.
-    type.outlineOpacity = Math.max(0, fade.current - LABEL_FAINT) * 1.4 * live.show
+    type.outlineOpacity = Math.max(0, fade.current - LABEL_FAINT) * 1.4 * back * live.show
     tint.lerp(hot.current ? EMBER : slot === 0 ? BRIGHT : PALE, 1 - Math.exp(-12 * delta))
     type.color = tint
   })
 
   return (
-    <group ref={group} position={[slot * live.step, LABEL_Y, LABEL_Z]}>
+    // Placed by the frame callback alone. A position prop here would be
+    // written again on every change of word, over the drum's own placing.
+    <group ref={group} position={[0, LABEL_Y, LABEL_Z]}>
       {/* A magnet that ends inside the word, so it cannot still be holding
           this one when the pointer has reached the next. */}
       <Press size={[labelWidth(label) + 0.34, 0.36]} onPress={onPress} hotRef={hot} radius={44} quiet={slot !== 0}>
@@ -854,9 +853,13 @@ export function ContactHologram() {
   const still = useMemo(() => prefersReducedMotion(), [])
   const count = CONTACT_ICONS.length
   const select = (index: number) => {
-    pressed.switched = performance.now()
+    turnDrumTo(index, count)
     setActive(index)
   }
+  // A fresh visit starts with the first word in front, as `active` does.
+  useEffect(() => {
+    drum.turn = drum.target = 0
+  }, [])
 
   // First in this subtree to run, so the rest read this frame's answer.
   useFrame((state, delta) => {
@@ -872,9 +875,10 @@ export function ContactHologram() {
     const { low, high, period } = CONTACT_SEAM
     const swell = still ? 0.6 : 0.5 + 0.5 * Math.sin((state.clock.elapsedTime / period) * Math.PI * 2)
     live.seam = low + (high - low) * swell
-    // Portrait is narrower than the arrows want to stand.
+    drum.turn = still ? drum.target : THREE.MathUtils.damp(drum.turn, drum.target, DRUM_LAMBDA, delta)
+    if (Math.abs(drum.turn - drum.target) < 0.0005) drum.turn = drum.target
+    // Portrait is narrower than the row wants to be.
     const portrait = state.size.width < state.size.height
-    live.spread = portrait ? 1.35 : 2.1
     live.step = portrait ? 1 : 1.26
     live.type = portrait ? 1.25 : 1
   })
@@ -901,8 +905,6 @@ export function ContactHologram() {
         <Glyph active={active} />
       </group>
       <Hud>
-        <Arrow side={-1} onPress={() => select((active - 1 + count) % count)} />
-        <Arrow side={1} onPress={() => select((active + 1) % count)} />
         {CONTACT_ICONS.map((icon, i) => (
           <Label key={icon.label} index={i} active={active} onPress={i === active ? open : () => select(i)} />
         ))}

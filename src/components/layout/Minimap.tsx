@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useEffect, useMemo, useRef } from "react"
+import { Suspense, useEffect, useRef } from "react"
 import { Canvas } from "@react-three/fiber"
 
 import { registerMinimapPoint } from "@/helpers/minimap"
@@ -8,6 +8,12 @@ import { MiniIsland, MiniMapCamera } from "@/components/canvas/MiniIsland"
 import type { TimeOfDay } from "@/components/canvas/environmentPresets"
 import { JOURNEY_STOPS, journeyPose } from "@/config/journey"
 import type { JourneyStopId } from "@/config/journey"
+import { CONTACT_POSITION } from "@/config/contact"
+import {
+  HOME_HOTSPOT_POSITION,
+  LEFT_TREE_HOTSPOT_POSITION,
+  UPPER_ISLAND_HOTSPOT_POSITION,
+} from "@/config/positions"
 import * as THREE from "three"
 
 /** The four destinations, in WORLD space.
@@ -31,47 +37,68 @@ import * as THREE from "three"
  *  the island small. `journeyPolyline` still exists for the `?path` debug
  *  overlay.
  */
-const STOPS: { id: JourneyStopId; x: number; z: number }[] = (() => {
+/** Where each destination's marker stands, height and all, so it sits on the
+ *  rock it belongs to: its ring in the world, except at Contact, whose ring
+ *  hangs well above the island and whose stone is the place. */
+const PINS: Record<JourneyStopId, readonly [number, number, number]> = {
+  home: HOME_HOTSPOT_POSITION,
+  "left-tree": LEFT_TREE_HOTSPOT_POSITION,
+  upper: UPPER_ISLAND_HOTSPOT_POSITION,
+  "moon-island": CONTACT_POSITION,
+}
+
+/** `x`/`z` are where the camera STANDS at the stop, which is what turns the map
+ *  to face it; `pin` is where the marker goes. They were one point, the camera's,
+ *  which is why every marker floated off over the sea. */
+const STOPS: { id: JourneyStopId; x: number; z: number; pin: { x: number; y: number; z: number } }[] = (() => {
   const position = new THREE.Vector3()
   const look = new THREE.Vector3()
   return JOURNEY_STOPS.map((stop) => {
     journeyPose(stop.u, position, look)
-    return { id: stop.id, x: position.x, z: position.z }
+    const [px, py, pz] = PINS[stop.id]
+    return { id: stop.id, x: position.x, z: position.z, pin: { x: px, y: py, z: pz } }
   })
 })()
 
 export { STOPS as MINIMAP_STOPS }
 
+type Pin = (typeof STOPS)[number]["pin"]
+
 /** Registers a node as a point on the map, positioned every frame from the
- *  world coordinate it stands for. `world` null means the visitor's own dot. */
-function useMinimapPoint(world: { x: number; z: number } | null) {
+ *  world point it stands for. */
+function useMinimapPoint(world: Pin) {
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
     const el = ref.current
     if (!el) return
     return registerMinimapPoint({ el, world })
-    // `world` is a fresh object each render for the stops, so it is compared by
-    // its two numbers rather than by identity.
-  }, [world?.x, world?.z, world])
+  }, [world])
   return ref
 }
 
-/** One destination marker. A div rather than an SVG circle, so the same code
- *  that moves the visitor's dot can move it -- an SVG circle is positioned by
- *  geometry attributes, not by `left`/`top`, and would have needed a second
- *  mechanism for no gain. */
-function Stop({ x, z, active }: { x: number; z: number; active?: boolean }) {
-  const world = useMemo(() => ({ x, z }), [x, z])
-  const ref = useMinimapPoint(world) as React.RefObject<HTMLDivElement | null>
-  return <div ref={ref} className="minimap-stop" data-active={active ? "true" : undefined} aria-hidden="true" />
+/** One destination: four corners round the spot, and its name beside them
+ *  once the map is big enough to read one. Lit where you are, and brighter
+ *  still while it is pointed at. */
+function Stop({ pin, label, active, here }: { pin: Pin; label: string; active?: boolean; here?: boolean }) {
+  const ref = useMinimapPoint(pin) as React.RefObject<HTMLDivElement | null>
+  return (
+    <div
+      ref={ref}
+      className="minimap-stop"
+      data-active={active ? "true" : undefined}
+      data-here={here ? "true" : undefined}
+      aria-hidden="true"
+    >
+      <span className="minimap-stop-name">{label}</span>
+    </div>
+  )
 }
 
 /** A destination's 44px hit target, on the same footing. */
-function StopHit({ x, z, label, onPick, onHover }: {
-  x: number; z: number; label: string; onPick: () => void; onHover?: (on: boolean) => void
+function StopHit({ pin, label, onPick, onHover }: {
+  pin: Pin; label: string; onPick: () => void; onHover?: (on: boolean) => void
 }) {
-  const world = useMemo(() => ({ x, z }), [x, z])
-  const ref = useMinimapPoint(world) as React.RefObject<HTMLButtonElement | null>
+  const ref = useMinimapPoint(pin) as React.RefObject<HTMLButtonElement | null>
   return (
     <button
       ref={ref}
@@ -89,7 +116,7 @@ function StopHit({ x, z, label, onPick, onHover }: {
   )
 }
 
-/** The shared innards: the island, the destinations, the dot.
+/** The shared innards: the island and the destinations.
  *
  *  One component for both sizes so the corner widget and the full-screen
  *  overlay cannot drift apart -- they are the same map, and the only difference
@@ -101,7 +128,9 @@ export function MinimapFace({
   onPick,
   phase = "day",
   activeStop = null,
+  currentStop = null,
   onHoverStop,
+  live = true,
 }: {
   interactive?: boolean
   labels?: Record<string, string>
@@ -110,9 +139,12 @@ export function MinimapFace({
   /** The destination being previewed, from the list or from the map itself. */
   activeStop?: JourneyStopId | null
   onHoverStop?: (id: JourneyStopId | null) => void
+  /** Where the visitor is, lit. */
+  currentStop?: string | null
+  /** False keeps the island's renderer from existing at all, for a phone that
+   *  only builds it while the map is open. */
+  live?: boolean
 }) {
-  const markerRef = useMinimapPoint(null) as React.RefObject<HTMLDivElement | null>
-
   return (
     <div className="minimap-face">
       {/* The island, live, in its own renderer.
@@ -129,7 +161,7 @@ export function MinimapFace({
 
           pointerEvents none: the 44px .minimap-hit buttons and the widget's own
           <button> have to keep receiving the clicks. */}
-      <Canvas
+      {live && <Canvas
         aria-hidden="true"
         frameloop="demand"
         orthographic
@@ -156,20 +188,28 @@ export function MinimapFace({
         <Suspense fallback={null}>
           <MiniIsland phase={phase} />
         </Suspense>
-      </Canvas>
-      {/* The destinations and the visitor's dot, over the island. All of them
-          are positioned every frame by MinimapMarker, because the map turns. */}
+      </Canvas>}
+      {/* The destinations, over the island. Positioned every frame by
+          MinimapMarker, because the map turns.
+
+          NO "YOU" DOT ANY MORE. It stood where the camera was, which at every
+          destination is out over the water looking in, so it read as a stray
+          orange dot near the right marker. Where you are is the lit one. */}
       {STOPS.map((stop) => (
-        <Stop key={stop.id} x={stop.x} z={stop.z} active={stop.id === activeStop} />
+        <Stop
+          key={stop.id}
+          pin={stop.pin}
+          label={labels?.[stop.id] ?? stop.id}
+          active={stop.id === activeStop}
+          here={stop.id === currentStop}
+        />
       ))}
-      <div ref={markerRef} className="minimap-you" aria-hidden="true" />
       {interactive && onPick && (
         <div className="minimap-hits">
           {STOPS.map((stop) => (
             <StopHit
               key={stop.id}
-              x={stop.x}
-              z={stop.z}
+              pin={stop.pin}
               label={`Travel to ${labels?.[stop.id] ?? stop.id}`}
               onPick={() => onPick(stop.id)}
               onHover={(on) => onHoverStop?.(on ? stop.id : null)}

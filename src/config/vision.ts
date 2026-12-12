@@ -10,6 +10,14 @@ export const VISION_RADIUS = { share: 0.17, min: 92, max: 210 }
 export const visionRadius = (width: number, height: number) =>
   Math.min(VISION_RADIUS.max, Math.max(VISION_RADIUS.min, Math.min(width, height) * VISION_RADIUS.share))
 
+/** How far a pinch can shrink it, as a share of the size above, which is also
+ *  the largest it gets. Pinched on past `offBelow`, it goes away altogether,
+ *  and `back` is how far a pinch the other way has to open before it returns.
+ *  `step` is one press of [ or ]. */
+export const VISION_SIZE = { min: 0.35, offBelow: 0.27, back: 1.3, step: 0.1 }
+/** Never smaller than this in CSS pixels, so it is always more than the cursor. */
+export const VISION_SMALLEST_PX = 30
+
 /** How many points the island is measured into, and how many of them are drawn
  *  where there is less to draw them with. They are kept in a random order, so
  *  the first so many are a thinner copy of the whole and not a corner of it. */

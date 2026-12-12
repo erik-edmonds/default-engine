@@ -120,6 +120,7 @@ export function BeaconCompanion({ position, scale, route, onActivate }: BeaconCo
 
     const t = opticsRun.t
     const phase = opticsPhaseAt(t, opticsRun.airborne)
+    opticsRun.front = phase !== "idle" && (phase !== "waking" || t >= OPTICS_CAMERA_AT)
     if (phase === "idle") {
       // A BREATH WHILE IT WAITS. The pier now carries a ring widening under
       // the beacon to say the thing is clickable (BeaconLure), and a

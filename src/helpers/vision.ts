@@ -3,6 +3,8 @@
 import { useSyncExternalStore } from "react"
 import type * as THREE from "three"
 
+import { VISION_SIZE } from "@/config/vision"
+
 /** The Lens, live.
  *
  *  Where it is changes every frame and is read by frame callbacks, so it is a
@@ -34,8 +36,15 @@ export const visionHandleNode: { current: HTMLElement | null } = { current: null
 /** Where the finger has put it, or null before it has put it anywhere. */
 export const visionHandle: { current: { x: number; y: number } | null } = { current: null }
 
+/** How big the circle is, as a share of its largest. `want` is where pinching
+ *  has put it and `now` is where the frame driver has got to on the way. */
+export const visionSize = { want: 1, now: 1 }
+
 let flooded = false
 let allowed = false
+/** Whether the circle follows the cursor at all. Off leaves the machine view
+ *  button and V working: those are asked for, the circle is not. */
+let on = true
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach((listener) => listener())
 const subscribe = (listener: () => void) => {
@@ -64,5 +73,95 @@ export function setVisionAllowed(value: boolean) {
 }
 
 const never = () => false
+const always = () => true
 export const useVisionFlooded = () => useSyncExternalStore(subscribe, visionFlooded, never)
 export const useVisionAllowed = () => useSyncExternalStore(subscribe, visionAllowed, never)
+
+// ---- size, and off
+
+export const visionOn = () => on
+export const useVisionOn = () => useSyncExternalStore(subscribe, visionOn, always)
+
+const SIZE_KEY = "vision-size"
+const ON_KEY = "vision-on"
+
+function save() {
+  try {
+    localStorage.setItem(SIZE_KEY, visionSize.want.toFixed(3))
+    localStorage.setItem(ON_KEY, on ? "1" : "0")
+  } catch {
+    // Private windows and full disks: it just will not be remembered.
+  }
+}
+
+/** What the last visit left it at. Called once, on the client. */
+export function loadVisionPrefs() {
+  try {
+    const size = Number(localStorage.getItem(SIZE_KEY))
+    if (size >= VISION_SIZE.min && size <= 1) visionSize.want = visionSize.now = size
+    if (localStorage.getItem(ON_KEY) === "0") {
+      on = false
+      tell()
+    }
+  } catch {
+    // As above.
+  }
+}
+
+/** How far a pinch has opened since the circle went away. */
+let opened = 1
+
+export function setVisionOn(value: boolean) {
+  if (value === on) return
+  on = value
+  // Back at the smallest, so it returns the way it went.
+  if (on && visionSize.want < VISION_SIZE.min) visionSize.want = VISION_SIZE.min
+  opened = 1
+  save()
+  tell()
+}
+
+/** A pinch, as the factor it changed by since the last one. */
+export function pinchVision(factor: number) {
+  if (!on) {
+    opened *= factor
+    if (opened >= VISION_SIZE.back) {
+      visionSize.want = visionSize.now = VISION_SIZE.min
+      setVisionOn(true)
+    }
+    return
+  }
+  visionSize.want = Math.min(1, visionSize.want * factor)
+  if (visionSize.want < VISION_SIZE.offBelow) {
+    visionSize.want = VISION_SIZE.min
+    setVisionOn(false)
+    return
+  }
+  // Under the smallest it is on its way out, and shown going; it settles back
+  // at the smallest if the pinch stops short.
+  save()
+}
+
+/** The circle has been let go of, so whatever a pinch left under the smallest
+ *  goes back up to it. */
+export function settleVision() {
+  if (visionSize.want < VISION_SIZE.min) {
+    visionSize.want = VISION_SIZE.min
+    save()
+  }
+}
+
+/** One press of [ or ]. */
+export function stepVision(direction: -1 | 1) {
+  if (!on) {
+    if (direction > 0) setVisionOn(true)
+    return
+  }
+  const next = Math.round((visionSize.want + direction * VISION_SIZE.step) * 100) / 100
+  if (next < VISION_SIZE.min - 0.001) {
+    setVisionOn(false)
+    return
+  }
+  visionSize.want = Math.min(1, next)
+  save()
+}
