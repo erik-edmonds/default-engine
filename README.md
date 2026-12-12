@@ -2,9 +2,9 @@
 - [x] Transition splash screen 
 - [x] Add ambient beach music based on day
     - [x] Day, people sounds?
-- [ ] Change page notifications to bubbles that come from the avatar
-    - [ ] List of suggestions from the avatar, each click gives new suggestion
-    - [ ] There's an unread bubble above the avatar while all notificatios have not been read.
+- [x] Change page notifications to bubbles that come from the avatar
+    - [x] List of suggestions from the avatar, each click gives new suggestion
+    - [x] There's an unread bubble above the avatar while all notificatios have not been read.
 - [x] 404 Page
 - [ ] The simulation for Racing is usable for web, but not for mobile. 
     - [ ] For mobile, this should maybe be switched from "Racing" to "Simulation"
@@ -18,10 +18,10 @@
 - [x] Slowly transition in/out flame 
 
 # ANIMATIONS!!!
-- [ ] Models are all rigged, but no animations are created ..
-    - [ ] Animations to create
-        - [ ] Idle base avatar
-        - [ ] Spin base avatar
+- [x] Models are all rigged, but no animations are created ..
+    - [x] Animations to create
+        - [x] Idle base avatar
+        - [x] Spin base avatar
 
 # Splash
 - [x] Logo, that fills with color on percentage loaded
@@ -62,13 +62,13 @@
 # Portfolio
 - [x] Connect to homepage. This should be a single page app
 - [ ] 4 Cards:
-    - [ ] Make scenes with parts inside, and arts outside
-    - [ ] Add scenes in cards 
-        - [ ] gaussing splatting (Still relevant)
-        - [ ] multi agent simulation
-            - [ ] Carla integration
-        - [ ] Visualization
-            - [ ] Election 
+    - [x] Make scenes with parts inside, and arts outside
+    - [x] Add scenes in cards 
+        - [x] gaussing splatting (Still relevant)
+        - [x] multi agent simulation
+            - [x] Carla integration
+        - [x] Visualization
+            - [x] Election 
         - [ ] Data Science
             - [ ] 
 
@@ -80,7 +80,7 @@
 
 # Extras
 - [ ] Moon follows monthly cycle 
-    - [ ] moon appears in different position based on time of month
+    - [x] moon appears in different position based on time of month
     - [ ] Moon different shape based on time of month (full, half, crescent, etc)
         - This can be acheived with a light that is positioned based on date. Use the Earth in between to give the shadows.
 - [ ] Accesibility

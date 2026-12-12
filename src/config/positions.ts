@@ -38,6 +38,14 @@ export const ISLAND_ROTATION_Y = (85 * Math.PI) / 180
  *  it stays where it is. */
 export const ISLAND_CAMERA_POSITION = new THREE.Vector3(-3.664144209462056, -1.3328955326653973, 14.573847292787715)
 export const ISLAND_CAMERA_ROTATION = new THREE.Euler(0.1425715380736859, -0.20031082545079631, 0.028554043959312565)
+
+/** Where the arrival after the loading screen starts: INTRO_LIFT above the
+ *  establishing shot and INTRO_PULLBACK behind it. CameraController.intro
+ *  comes down from here onto the shot, and config/store.ts keeps the sky's
+ *  clouds out of the view on the way. */
+export const INTRO_LIFT = 12
+export const INTRO_PULLBACK = 5
+export const INTRO_START = ISLAND_CAMERA_POSITION.clone().add(new THREE.Vector3(0, INTRO_LIFT, INTRO_PULLBACK))
 //-4.305272996829482, -0.9663852774488382, 14.446175552133592 : 0.09120431134238671, -0.24533080891137232, 0.02220942449251981
 //-3.664144209462056, -1.3328955326653973, 14.573847292787715 : 0.1425715380736859, -0.20031082545079631, 0.028554043959312565
 

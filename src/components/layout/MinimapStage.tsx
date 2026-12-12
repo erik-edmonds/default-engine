@@ -13,6 +13,8 @@ import {
   QualitySwitch,
   type AtlasPanel,
 } from "@/components/layout/AtlasPanels"
+import { mapHeading } from "@/config/minimap"
+import { setMinimapHeadingFocus } from "@/helpers/minimap"
 import { prefersReducedMotion, tweenDuration } from "@/helpers/motion"
 import type { TimeOfDay } from "@/components/canvas/environmentPresets"
 
@@ -30,8 +32,9 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href], [tabi
  *  each felt like half of something. Now the menu button and the corner map
  *  both open this: the island on the left, turned to your point of view; the
  *  destinations on the right, with About and How to under them; and the
- *  switches along the foot. About and How to take over the right-hand column
- *  when opened, with a way back.
+ *  switches along the foot. About and How to take over the whole Atlas when
+ *  opened -- their title, their text and Back, and nothing else, so they
+ *  are read without scrolling and without the map beside them.
  *
  *  On a phone there is no corner map. The Atlas is the same thing stacked, and
  *  its island renderer is only built while it is open.
@@ -109,10 +112,21 @@ export function MinimapStage({
   const sideRef = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
   const [panel, setPanel] = useState<AtlasPanel | null>(null)
+  /** The destination whose name the mouse is on: the map turns to it. */
+  const [eyed, setEyed] = useState<JourneyStopId | null>(null)
 
   // Shut is shut: it opens again on the destinations, not on whatever was
   // being read last time.
   if (!open && panel) setPanel(null)
+  // A name can go without a pointerleave -- a panel replaces the list, or the
+  // Atlas shuts under the mouse -- and the map would stay turned to it.
+  if ((!open || panel) && eyed) setEyed(null)
+
+  useEffect(() => {
+    const stop = eyed ? MINIMAP_STOPS.find((s) => s.id === eyed) : null
+    setMinimapHeadingFocus(stop ? mapHeading(stop.x, stop.z) : null)
+  }, [eyed])
+  useEffect(() => () => setMinimapHeadingFocus(null), [])
 
   // On a phone the island is built while open, and kept a moment after.
   const [wasOpen, setWasOpen] = useState(open)
@@ -279,18 +293,42 @@ export function MinimapStage({
   }, [open])
 
   // Focus goes where the reading starts: the first destination, or the way back
-  // out of a panel.
+  // out of a panel -- and coming back from one, to the button that opened it.
+  const lastPanel = useRef<AtlasPanel | null>(null)
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      lastPanel.current = null
+      return
+    }
     const side = sideRef.current
-    side?.querySelector<HTMLButtonElement>(panel ? "button.atlas-back" : "button.minimap-name")?.focus()
+    const back = !panel && lastPanel.current
+    const target = panel
+      ? "button.atlas-back"
+      : back
+        ? `.atlas-more button[data-panel="${back}"]`
+        : "button.minimap-name"
+    side?.querySelector<HTMLButtonElement>(target)?.focus()
+    lastPanel.current = panel
   }, [open, panel])
+
+  /** Pointing at a name turns the map to it -- with a mouse only. A tap fires
+   *  pointerenter too, and would swing the map just as the trip begins. */
+  const eye = (id: JourneyStopId) => (event: React.PointerEvent) => {
+    if (event.pointerType === "mouse") setEyed(id)
+  }
+  const uneye = () => setEyed(null)
+  /** And so does Tab, which is a person choosing. A programmatic focus (the
+   *  one above, on opening) is not, unless the Atlas was opened by keyboard. */
+  const eyeFocus = (id: JourneyStopId) => (event: React.FocusEvent<HTMLButtonElement>) => {
+    if (corner && event.currentTarget.matches(":focus-visible")) setEyed(id)
+  }
 
   return (
     <div
       className="minimap-stage"
       data-open={open ? "true" : "false"}
       data-corner={corner ? "true" : "false"}
+      data-panel={panel ?? undefined}
       ref={stageRef}
       role={open ? "dialog" : undefined}
       aria-modal={open ? "true" : undefined}
@@ -314,7 +352,7 @@ export function MinimapStage({
           ref={mapRef}
           style={corner ? { opacity: open || visible ? 1 : 0, pointerEvents: open || visible ? "auto" : "none" } : undefined}
         >
-          <MinimapFace labels={labels} phase={phase} currentStop={currentStop} live={live} />
+          <MinimapFace labels={labels} phase={phase} currentStop={currentStop} eyedStop={eyed} live={live} />
           {/* The whole map is the button while it is closed. Open, it is only
               something to look at. */}
           {corner && !open && (
@@ -354,6 +392,10 @@ export function MinimapStage({
                     // of what this is for.
                     aria-current={stop.id === currentStop ? "true" : undefined}
                     onClick={() => onPick(stop.id)}
+                    onPointerEnter={eye(stop.id)}
+                    onPointerLeave={uneye}
+                    onFocus={eyeFocus(stop.id)}
+                    onBlur={uneye}
                   >
                     <span className="minimap-name-index">{String(i + 1).padStart(2, "0")}</span>
                     <span className="minimap-name-label">{labels[stop.id] ?? stop.id}</span>
@@ -361,9 +403,9 @@ export function MinimapStage({
                 ))}
               </nav>
               <div className="atlas-more">
-                <button type="button" onClick={() => setPanel("about")}>About</button>
+                <button type="button" data-panel="about" onClick={() => setPanel("about")}>About</button>
                 <span aria-hidden="true">·</span>
-                <button type="button" onClick={() => setPanel("guide")}>How to</button>
+                <button type="button" data-panel="guide" onClick={() => setPanel("guide")}>How to</button>
               </div>
             </>
           )}

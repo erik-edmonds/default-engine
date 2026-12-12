@@ -75,7 +75,7 @@ const ARC_CENTER_Y = -8
 // swung by nearly 4 degrees over an orbit, because the discs were close enough
 // for distance to vary a lot. At 80 it swings by about 1.5. A body that barely
 // changes size as it crosses the sky is what reads as far away.
-const ARC_RADIUS = 80
+export const ARC_RADIUS = 80
 // Sun.tsx/Moon.tsx's own meshes are each rotated [PI/2, 0, 0] internally,
 // which doesn't line up with lookAt()'s -Z-faces-target convention (see the
 // sunGroupRef/moonGroupRef lookAt calls below) -- applied directly, the
@@ -90,8 +90,13 @@ const ARC_RADIUS = 80
 // aim-at-camera part now tracks the target every frame, unlike the old
 // fixed rotation this stays correct at every *other* angle along the arc
 // too, not just the one it was tuned for.
-const SUN_FACE_CORRECTION: [number, number, number] = [1.2717276582045292, 0, -0.17026315366537004]
-const MOON_FACE_CORRECTION: [number, number, number] = [1.2273400901573113, 0, -0.6689379884559306]
+export const SUN_FACE_CORRECTION: [number, number, number] = [1.2717276582045292, 0, -0.17026315366537004]
+export const MOON_FACE_CORRECTION: [number, number, number] = [1.2273400901573113, 0, -0.6689379884559306]
+/** The discs' scales at ARC_RADIUS. The loading screen draws the same discs
+ *  further away and scales them by the same ratio, so they look the size they
+ *  do here. */
+export const SUN_DISC_SCALE = 9.6
+export const MOON_DISC_SCALE = 0.36
 const CAMPFIRE_POSITION: [number, number, number] = [1.5, -2, 1.5]
 const CAMPFIRE_LIGHT_POSITION: [number, number, number] = [1.5, -1, 1.5]
 // Below this campfire-light intensity the fire reads as "out" -- swap to
@@ -136,7 +141,7 @@ const CAMPFIRE_GLOW_DAMP = 2.5
 const AURORA_SUN_OPACITY_FLOOR = 0.05
 const AURORA_SUN_OPACITY_CEIL = 0.2
 
-const skyVertexShader = /* glsl */ `
+export const skyVertexShader = /* glsl */ `
   varying vec3 vPos;
   void main() {
     vPos = position;
@@ -144,7 +149,7 @@ const skyVertexShader = /* glsl */ `
   }
 `
 
-const skyFragmentShader = /* glsl */ `
+export const skyFragmentShader = /* glsl */ `
   uniform vec3 uTop;
   uniform vec3 uMid;
   uniform vec3 uHorizon;
@@ -642,12 +647,12 @@ export function Environment({
       {/* Named so the clearance check can find the discs and sweep their
           orbit against the terrain -- see island-terrain and portal-room-* for
           the same convention. */}
-      <group name="sun-disc" ref={sunGroupRef} scale={9.6}>
+      <group name="sun-disc" ref={sunGroupRef} scale={SUN_DISC_SCALE}>
         <group rotation={SUN_FACE_CORRECTION}>
           <Sun materialRef={sunMaterialRef} />
         </group>
       </group>
-      <group name="moon-disc" ref={moonGroupRef} scale={0.36}>
+      <group name="moon-disc" ref={moonGroupRef} scale={MOON_DISC_SCALE}>
         <group rotation={MOON_FACE_CORRECTION}>
           <Moon materialRef={moonMaterialRef} />
         </group>

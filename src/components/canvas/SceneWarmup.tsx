@@ -10,6 +10,7 @@ import { batchScene } from "@/helpers/drawBatching"
 import { measureVisionPoints, visionCloud } from "@/lib/vision/points"
 import { warmRooms, warmupHeld } from "@/helpers/warmup"
 import { qualityIsAuto, qualityLevel, setAutoQuality } from "@/helpers/quality"
+import { setWarmupTrial } from "@/helpers/warmupTrial"
 
 /** Everything the first real frame would otherwise have to stop and do, done
  *  while the loading screen still covers it.
@@ -140,8 +141,10 @@ class Warmup {
     for (const o of this.culled) o.frustumCulled = true
     this.culled.length = 0
     this.frames = 0
-    if (qualityIsAuto()) this.stage = "trial"
-    else this.finish()
+    if (qualityIsAuto()) {
+      this.stage = "trial"
+      setWarmupTrial(true)
+    } else this.finish()
   }
   private culled: THREE.Object3D[] = []
 
@@ -180,6 +183,7 @@ class Warmup {
 
   private finish() {
     this.stage = "done"
+    setWarmupTrial(false)
     this.onReady()
   }
 }

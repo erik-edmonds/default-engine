@@ -10,15 +10,29 @@ import { cameraFrame, publishCameraFrame } from "@/helpers/cameraFrame"
 
 import { prefersReducedMotion, tweenDuration } from "@/helpers/motion"
 import { cameraFlying } from "@/helpers/StateProvider"
-import { cameraBase, initCameraBase, setCameraBase, setCameraBaseFromEuler } from "@/helpers/cameraBase"
+import { cameraBase, initCameraBase, setCameraBase } from "@/helpers/cameraBase"
 import { xrActive } from "@/helpers/xr"
-import { ISLAND_CAMERA_POSITION, ISLAND_CAMERA_ROTATION } from "@/config/positions"
+import { INTRO_START, ISLAND_CAMERA_POSITION, ISLAND_CAMERA_ROTATION } from "@/config/positions"
 import { journeyPose, trapezoid, type Route } from "@/config/journey"
 gsap.ticker.lagSmoothing(0)
-// The arrival dolly: how far back along its own view axis the camera starts,
-// and how much higher, before settling onto the island framing.
-const INTRO_PULLBACK = 7
-const INTRO_LIFT = 1
+// The arrival: the camera comes down out of the clouds the loading screen
+// dived into. It starts this far above the island framing and this far back,
+// pitched this far down (radians) so the island is under it, and comes down
+// and levels out onto the framing.
+//
+// No steeper than this. Looking further down, the top of the frame meets the
+// sea short of the fog, and the edge of the ocean shows: from 22 up at 0.95
+// the island sat on a visible disc of water. At 0.55 the top of the frame
+// still holds the horizon, which the fog has taken.
+//
+// The start point (INTRO_START, from INTRO_LIFT and INTRO_PULLBACK) lives in
+// config/positions.ts, where the sky's cloud placement also reads it.
+//
+// Tried and reverted: a higher start on a swooping path over 4.5 to 6.4
+// seconds. Next to this one it read as stopping after the clouds and then
+// dropping straight down. This is the arrival that was liked.
+const INTRO_PITCH = 0.55
+const INTRO_SECONDS = 3.2
 
 // --- route flights ---------------------------------------------------------
 //
@@ -306,37 +320,46 @@ export const CameraController = forwardRef<CameraControllerHandle>((_props, ref)
       journey.current.active = false
       journey.current.v = 0
     },
-    // The arrival move, fired at the same moment as the loading screen's
-    // burst() rather than after it -- the snap to the wide start below happens
-    // while the plate is still opaque, so what you see as it dissolves is a
-    // camera already settling instead of a static frame.
+    // The arrival, started the moment the loading screen's dive has filled
+    // the screen with cloud: the snap to the start below happens under the
+    // veil, so what shows as it clears is a camera already coming down.
     //
-    // Position only. A rotation tween here would have to be unwound by
-    // flyTo's quaternion slerp the moment you click a hotspot, for no visual
-    // gain at this distance.
+    // Position and aim both move: the camera drops out of the sky looking
+    // down at the island and levels out onto the framing as it slows. The aim
+    // is published to cameraBase every frame, so CameraLook (which mounts
+    // partway through) and a flight that interrupts this both start from
+    // where the camera actually points.
     //
     // Deliberately does NOT call beginFlight(): cameraFlying gates hint
     // sequencing and Thunder, and an arrival is not a journey.
-    intro: (duration = 2.8) =>
+    intro: (duration = INTRO_SECONDS) =>
       new Promise<void>((resolve) => {
-        const forward = new THREE.Vector3(0, 0, -1).applyEuler(ISLAND_CAMERA_ROTATION)
-        camera.position
-          .copy(ISLAND_CAMERA_POSITION)
-          .addScaledVector(forward, -INTRO_PULLBACK)
-          .setY(ISLAND_CAMERA_POSITION.y + INTRO_LIFT)
-        camera.rotation.copy(ISLAND_CAMERA_ROTATION)
-        setCameraBaseFromEuler(ISLAND_CAMERA_ROTATION)
-        syncOrbitTarget(camera.rotation)
+        const end = ISLAND_CAMERA_POSITION
+        const endAim = new THREE.Quaternion().setFromEuler(ISLAND_CAMERA_ROTATION)
+        const start = INTRO_START
+        // Pitched down about the camera's own horizontal axis.
+        const startAim = endAim.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -INTRO_PITCH))
+        const aim = new THREE.Quaternion()
+        const euler = new THREE.Euler()
+        const place = (t: number) => {
+          // Fast at first and slowing, like the end of a fall; the view levels
+          // out later than the drop, so the island is looked down on first.
+          const drop = 1 - Math.pow(1 - t, 2.4)
+          const level = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+          camera.position.lerpVectors(start, end, drop)
+          aim.slerpQuaternions(startAim, endAim, level)
+          camera.quaternion.copy(aim)
+          setCameraBase(aim)
+          syncOrbitTarget(euler.setFromQuaternion(aim))
+        }
+        place(0)
 
-        introTween.current = track(gsap.to(camera.position, {
-          x: ISLAND_CAMERA_POSITION.x,
-          y: ISLAND_CAMERA_POSITION.y,
-          z: ISLAND_CAMERA_POSITION.z,
+        const progress = { t: 0 }
+        introTween.current = track(gsap.to(progress, {
+          t: 1,
           duration: tweenDuration(duration),
-          // Decelerating rather than symmetric: this should read as arriving
-          // somewhere, not as a camera being moved.
-          ease: "power2.out",
-          onUpdate: () => syncOrbitTarget(camera.rotation),
+          ease: "none",
+          onUpdate: () => place(progress.t),
           // Resolved on interrupt as well as completion, so an early hotspot
           // click can never leave handleEnter awaiting a promise that will
           // now never settle.

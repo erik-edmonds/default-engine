@@ -282,7 +282,12 @@ export default function IslandExperience() {
   // should animate FROM if they're mounting mid-transition (the norm, since
   // they're Suspense-gated behind 3D asset loading and mount later than
   // this component does).
-  const { from: dayFrom, phase: day, transitionSeconds, skipAhead, resetTo, currentPhase } = useTimeOfDayCycle("day");
+  /** The descent after Enter has landed on the home view (or was cut short
+   *  by a flight). The UI arrives then, and only then does the time of day
+   *  start its cycle: the visitor's phase holds through loading, the dive
+   *  and the descent. */
+  const [arrived, setArrived] = useState(false);
+  const { from: dayFrom, phase: day, transitionSeconds, skipAhead, resetTo, currentPhase } = useTimeOfDayCycle("day", arrived);
   const progress = useProgress((state) => state.progress);
   /** The scene has been compiled and drawn behind the loading screen -- see
    *  SceneWarmup. Enter waits for it, because what Enter reveals is only smooth
@@ -290,6 +295,11 @@ export default function IslandExperience() {
   const [warm, setWarm] = useState(false);
   const onWarm = useCallback(() => setWarm(true), []);
   const sceneReady = warm && progress >= 100;
+  /** The island is warm but still behind the loading screen, which covers it
+   *  completely: it stops drawing until the dive into the clouds has filled
+   *  the screen, so the two canvases are not both drawing a full frame for as
+   *  long as the visitor waits at Enter. */
+  const [diveCovered, setDiveCovered] = useState(false);
   const { level: qualityLevel, preset: quality } = useQuality();
   const maxDpr = useMaxDpr(quality);
   // A portal is drawing the screen, so nothing needs to happen to the island.
@@ -332,10 +342,11 @@ export default function IslandExperience() {
   useEffect(() => { openPortalRef.current = openPortal }, [openPortal]);
   const [islandMounted, setIslandMounted] = useState(false);
   // Gates the loading screen: once the scene can render (sceneReady) but
-  // before `started`, LoadingScreen's point cloud is up and the scene is
+  // before `started`, the loading screen's clouds are up and the scene is
   // inert (see CameraHotspot below); clicking Enter runs LoadingScreen's
-  // burst() dissolve, which only flips `started` once it resolves.
+  // dive() and reveal(), and `started` flips once the reveal resolves.
   const [started, setStarted] = useState(false);
+  const islandParked = warm && !started && !diveCovered;
   // How far through the arrival the reveal has got. The world used to arrive
   // in the single commit where `started` flipped -- bloom, the four hotspot
   // rings, the name, the HUD, all at once -- so the plate dissolved smoothly
@@ -350,18 +361,17 @@ export default function IslandExperience() {
    *  is set by every hotspot flight, so it cannot stand in for these. */
   const loadingScreenRef = useRef<LoadingScreenHandle>(null);
   // Re-entrancy guard for handleEnter: set synchronously before any await,
-  // so a second click during burst() can't fire a second burst.
+  // so a second click during the dive can't start a second one.
   const startingRef = useRef(false);
   // Favicon.tsx (the home button) is rendered from layout.tsx, outside this
   // component's tree, so it needs this atom rather than local state to know
   // to hide itself while the loading screen is up.
   const setTitleScreenActive = useSetAtom(titleScreenActive);
-  // Must match the LoadingScreen's own mount condition below, which is plain
-  // `!started`. Gating on `sceneReady && !started` only covered the window
-  // AFTER loading finished but before Enter -- so for the whole time assets
-  // were actually loading (sceneReady false), the logo sat on top of the
-  // loading screen.
-  useEffect(() => { setTitleScreenActive(!started); }, [started, setTitleScreenActive]);
+  // Hidden from the first frame until the descent lands. Gating on
+  // `sceneReady && !started` once only covered the window AFTER loading
+  // finished but before Enter, so the logo sat on top of the loading screen
+  // while assets loaded; gating on `started` showed it during the descent.
+  useEffect(() => { setTitleScreenActive(!arrived); }, [arrived, setTitleScreenActive]);
   // The pointer, followed from the loading screen until SceneCursor mounts
   // with `started` and takes over -- so the lens and the cursor arrive where
   // the mouse already is. Touch is ignored inside it. See trackPointer.
@@ -377,9 +387,12 @@ export default function IslandExperience() {
   // - `departingFrom`: the single hotspot you *just* left -- hidden only
   //   for as long as it's still inside the camera's view frustum (checked
   //   continuously, see CameraHotspot's onOffscreen), so it can't pop back
-  //   into view mid-flight or the instant you arrive somewhere new. Once
-  //   it's actually off-screen it reappears on its own -- every other
-  //   non-current marker is visible all the time, with no click-gating.
+  //   into view mid-flight. Once it's actually off-screen it reappears on
+  //   its own -- every other non-current marker is visible all the time,
+  //   with no click-gating. And a beat after the flight lands it comes back
+  //   regardless (see arriveAt): from Contact the camera looks straight back
+  //   at Home, so the Home ring never left the frame and stayed gone for the
+  //   rest of the visit, the one way back hidden.
   const [hotspotNav, setHotspotNav] = useState<{ current: string; departingFrom: string | null }>({
     current: "home",
     departingFrom: null,
@@ -409,6 +422,20 @@ export default function IslandExperience() {
   // on the camera actually finishing its flight.
   const beginHotspotTransition = useCallback((id: string) => {
     setHotspotNav((prev) => (id === prev.current ? prev : { current: id, departingFrom: prev.current }));
+  }, []);
+  /** A flight to `id` has landed: after a beat, the marker left behind comes
+   *  back even if it is still in view. Nothing if another flight has begun
+   *  since, which is also what an interrupted flight resolving looks like. */
+  const ARRIVAL_REVEAL_MS = 600;
+  const arrivalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const arriveAt = useCallback((id: string) => {
+    if (arrivalTimer.current) clearTimeout(arrivalTimer.current);
+    arrivalTimer.current = setTimeout(() => {
+      setHotspotNav((prev) => (prev.current === id && prev.departingFrom ? { ...prev, departingFrom: null } : prev));
+    }, ARRIVAL_REVEAL_MS);
+  }, []);
+  useEffect(() => () => {
+    if (arrivalTimer.current) clearTimeout(arrivalTimer.current);
   }, []);
   /** The camera is standing at Home. From the camera rather than from
    *  hotspotNav, which says "home" from the instant a flight there BEGINS, and
@@ -534,20 +561,23 @@ export default function IslandExperience() {
     // is included, not silently swallowed by the switch still being off.
     setSfxEnabled(true);
     playSfx("click");
-    // Started alongside the burst, not after it: intro() snaps the camera to
-    // its pulled-back start immediately, and doing that while the plate is
-    // still opaque is what makes the dissolve reveal a moving camera rather
-    // than a static frame that then starts moving.
+    // The loading screen dives into its clouds until the screen is all
+    // cloud. intro() snaps the camera to its start high over the island
+    // under that veil, so what the veil clears from is a camera already
+    // coming down rather than a still frame that then starts moving.
+    await loadingScreenRef.current?.dive();
+    setDiveCovered(true);
     const settled = cameraControllerRef.current?.intro();
     // `started` (which wakes the hotspots/UI back up) only flips once the
-    // burst/dissolve animation has actually finished.
-    await loadingScreenRef.current?.burst();
+    // veil has cleared.
+    await loadingScreenRef.current?.reveal();
     setStarted(true);
     await settled;
+    setArrived(true);
   }, [playSfx, setSfxEnabled]);
 
   // The staggered reveal. gsap rather than a setTimeout chain so it matches
-  // burst()'s idiom and cleans itself up on unmount; tweenDuration collapses
+  // the loading screen's idiom and cleans itself up on unmount; tweenDuration collapses
   // the whole sequence to near-instant under prefers-reduced-motion.
   useEffect(() => {
     if (!started) return;
@@ -561,12 +591,17 @@ export default function IslandExperience() {
     if (bloomRun.effect) {
       bloomTween = gsap.to(bloomRun.effect, { intensity: BLOOM_INTENSITY, duration: tweenDuration(1.6), ease: "power2.out" });
     }
+    return () => { bloomTween?.kill(); bloomRun.arrived = false; };
+  }, [started]);
+  // The UI's beats, from the landing: the scene is the show until then.
+  useEffect(() => {
+    if (!arrived) return;
     const timeline = gsap.timeline();
     timeline.call(() => setRevealStage(1), undefined, tweenDuration(0.5));
     timeline.call(() => setRevealStage(2), undefined, tweenDuration(0.9));
     timeline.call(() => setRevealStage(3), undefined, tweenDuration(1.4));
-    return () => { timeline.kill(); bloomTween?.kill(); bloomRun.arrived = false; };
-  }, [started]);
+    return () => { timeline.kill(); };
+  }, [arrived]);
 
   // PREFETCH WHAT THE PORTALS ACTUALLY OPEN, read from the one table that
   // says so. This prefetched "/portfolio" -- the index of the written work --
@@ -687,8 +722,10 @@ export default function IslandExperience() {
     // a straight line between two viewpoints, which nothing had ever checked
     // for clearance -- the route curves are verified against the terrain.
     const route = from && to ? routeBetween(from, to) : null;
-    if (route) return cameraControllerRef.current?.flyRoute(route);
-    return cameraControllerRef.current?.flyTo(position, rotation);
+    const flight = route
+      ? cameraControllerRef.current?.flyRoute(route)
+      : cameraControllerRef.current?.flyTo(position, rotation);
+    return flight?.then(() => arriveAt(id));
   };
   const handleUpperIslandHotspotClick = () => flyToHotspot("upper", UPPER_ISLAND_VIEWPOINT_POSITION, UPPER_ISLAND_VIEWPOINT_ROTATION);
   const handleLeftTreeHotspotClick = () => flyToHotspot("left-tree", LEFT_TREE_VIEWPOINT_POSITION, LEFT_TREE_VIEWPOINT_ROTATION);
@@ -894,6 +931,7 @@ export default function IslandExperience() {
       playSfx("whoosh");
       closePortal();
       await cameraControllerRef.current?.flyRoute(route);
+      arriveAt(to);
 
       // Re-seat the scroll onto the destination, so the itinerary and the
       // camera agree again and the next scroll carries on from here instead of
@@ -1225,7 +1263,7 @@ export default function IslandExperience() {
             if (event.type !== "click" || isCoarsePointer || pointerState.downOnTarget) return;
             toggleVision();
           }}
-          dpr={[1, maxDpr]} style={{ width: "100%", height: "100dvh" }}>
+          dpr={[1, maxDpr]} frameloop={islandParked ? "never" : "always"} style={{ width: "100%", height: "100dvh" }}>
           {/* Everything about how hard this scene works the GPU is the quality
               level's to decide: config/quality.ts has the table, and this is the
               only thing that writes the resolution above. */}
@@ -1422,7 +1460,8 @@ export default function IslandExperience() {
             tween was 90% done. See MinimapStage.tsx. */}
         <MinimapStage
           open={atlasOpen}
-          visible={sceneReady && started && !openPortal}
+          // With the header, on the second beat after landing.
+          visible={sceneReady && revealStage >= 2 && !openPortal}
           corner={!isCoarsePointer}
           labels={HOTSPOT_LABELS}
           currentStop={hotspotNav.current}
@@ -1476,11 +1515,11 @@ export default function IslandExperience() {
             onAction={() => window.location.reload()}
           />
         )}
-        {/* Plain DOM + 2D-canvas overlay, not a second WebGL canvas -- see
-            LoadingScreen.tsx for why. Unmounted (not just hidden) once
-            `started` flips, so its animation loop actually stops. */}
+        {/* Above the clouds, in a small canvas of its own -- see
+            LoadingScreen.tsx and boot/BootScene.tsx. Unmounted (not just
+            hidden) once `started` flips, so its canvas and loop actually go. */}
         {!started && (
-          <LoadingScreen ref={loadingScreenRef} progress={warm ? progress : Math.min(progress, 99)} isCoarsePointer={isCoarsePointer} onEnter={handleEnter} />
+          <LoadingScreen ref={loadingScreenRef} progress={warm ? progress : Math.min(progress, 99)} phase={day} isCoarsePointer={isCoarsePointer} onEnter={handleEnter} />
         )}
         {/* The "Click to Explore" / "Scroll to Explore" caption that used to
             sit here is gone. It was screen chrome over a scene that is the

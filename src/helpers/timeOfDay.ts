@@ -24,7 +24,25 @@ const PHASES: { from: number; to: number; phase: TimeOfDay }[] = [
   { from: 15, to: 18, phase: "evening" },
 ]
 
-export function timeOfDay(now: Date = new Date()): TimeOfDay {
-  const hour = now.getHours()
+const NAMED: readonly TimeOfDay[] = ["dawn", "day", "evening", "night"]
+
+/** `?phase=dawn` (or day, evening, night) opens in that phase whatever the
+ *  clock says: for looking at the loading screen and the scene in each one
+ *  without waiting for the hour. Pair it with `?loading=100` to hold the
+ *  loading screen at its end. */
+function phaseFromUrl(): TimeOfDay | null {
+  if (typeof window === "undefined") return null
+  const asked = new URLSearchParams(window.location.search).get("phase")
+  return NAMED.find((phase) => phase === asked) ?? null
+}
+
+/** From the visitor's clock, unless the address names a phase (see above).
+ *  Given a time, it reads only that. */
+export function timeOfDay(now?: Date): TimeOfDay {
+  if (!now) {
+    const asked = phaseFromUrl()
+    if (asked) return asked
+  }
+  const hour = (now ?? new Date()).getHours()
   return PHASES.find((p) => hour >= p.from && hour <= p.to)?.phase ?? "night"
 }

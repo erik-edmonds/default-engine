@@ -1,4 +1,6 @@
+import * as THREE from "three"
 import { clearOfTerrain } from "@/config/terrain"
+import { INTRO_START, ISLAND_CAMERA_POSITION } from "@/config/positions"
 
 /** Cloud placement.
  *
@@ -70,7 +72,28 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t
  *  This is what lets placement happen on the first render instead of waiting
  *  several frames for the island to mount and settle -- see config/terrain.ts
  *  for why that wait was both expensive and wrong. */
-const defaultClear = (p: [number, number, number]) => clearOfTerrain(p, CLOUD_REACH_XZ, CLOUD_REACH_Y)
+const defaultClear = (p: [number, number, number]) =>
+  clearOfTerrain(p, CLOUD_REACH_XZ, CLOUD_REACH_Y) && clearOfArrival(p)
+
+/** The arrival's view, which no cloud may stand in. The camera comes down from
+ *  INTRO_START, right inside both rings' bands, looking at the island; a cloud
+ *  on the way filled the frame for over a second of the descent. Two
+ *  sightlines, from the start to the island's middle and to the establishing
+ *  shot, each with this much room either side of a cloud's own reach. */
+const ARRIVAL_ROOM = 3.5
+const ARRIVAL_SIGHTLINES: readonly (readonly [THREE.Vector3, THREE.Vector3])[] = [
+  [INTRO_START, new THREE.Vector3(0, -2, 0)],
+  [INTRO_START, ISLAND_CAMERA_POSITION],
+]
+const arrivalScratch = { point: new THREE.Vector3(), line: new THREE.Line3(), closest: new THREE.Vector3() }
+function clearOfArrival(p: [number, number, number]) {
+  const { point, line, closest } = arrivalScratch
+  point.set(p[0], p[1], p[2])
+  return ARRIVAL_SIGHTLINES.every(([a, b]) => {
+    line.set(a, b).closestPointToPoint(point, true, closest)
+    return closest.distanceTo(point) > CLOUD_REACH_XZ + ARRIVAL_ROOM
+  })
+}
 
 /**
  * Place one ring's worth of clouds, stratified by bearing.

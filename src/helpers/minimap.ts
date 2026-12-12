@@ -59,6 +59,22 @@ export function getMinimapHeading() {
   return heading
 }
 
+/** A bearing to look toward instead of the visitor's own: set while the mouse
+ *  is on a destination's NAME in the Atlas, so the map turns to show that
+ *  place before you go. Only the names set it. The map's own dots used to,
+ *  and the island turned the dot out from under the cursor, let go, turned
+ *  back, and caught it again, for as long as the mouse stayed. The names do
+ *  not move, so nothing feeds back. */
+let focus: number | null = null
+
+export function setMinimapHeadingFocus(next: number | null) {
+  focus = next
+}
+
+export function getMinimapHeadingFocus() {
+  return focus
+}
+
 /** The mini canvas renders on demand, so it has to be told when to draw. */
 export function subscribeMinimapHeading(fn: HeadingListener) {
   headingListeners.add(fn)

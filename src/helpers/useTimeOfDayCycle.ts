@@ -45,7 +45,9 @@ export interface TimeOfDayTransition {
   holdSeconds: number
 }
 
-export function useTimeOfDayCycle(initialPhase: TimeOfDay) {
+/** `running` false holds the phase where it is: nothing advances on its own
+ *  until it turns true, and the first advance is then a full dwell away. */
+export function useTimeOfDayCycle(initialPhase: TimeOfDay, running = true) {
   const [transition, setTransition] = useState<TimeOfDayTransition>({
     from: initialPhase,
     phase: initialPhase,
@@ -127,6 +129,7 @@ export function useTimeOfDayCycle(initialPhase: TimeOfDay) {
   useEffect(() => {
     if (prefersReducedMotion()) return
     if (!startedRef.current) return
+    if (!running) return
 
     // Fires when the current hold runs out, which is the change itself and
     // then a stay. Deliberately free of any "wait for the scene to be
@@ -156,7 +159,7 @@ export function useTimeOfDayCycle(initialPhase: TimeOfDay) {
     // which tears down the pending timeout and schedules a new one timed to
     // this change's own duration.
     return () => clearTimeout(id)
-  }, [transition])
+  }, [transition, running])
 
   return { from: transition.from, phase: transition.phase, transitionSeconds: transition.seconds, skipAhead, resetTo, currentPhase }
 }

@@ -78,10 +78,16 @@ function useMinimapPoint(world: Pin) {
 
 /** One destination: a dot on the spot, and its name over it while it is where
  *  you are. */
-function Stop({ pin, label, here }: { pin: Pin; label: string; here?: boolean }) {
+function Stop({ pin, label, here, eyed }: { pin: Pin; label: string; here?: boolean; eyed?: boolean }) {
   const ref = useMinimapPoint(pin) as React.RefObject<HTMLDivElement | null>
   return (
-    <div ref={ref} className="minimap-stop" data-here={here ? "true" : undefined} aria-hidden="true">
+    <div
+      ref={ref}
+      className="minimap-stop"
+      data-here={here ? "true" : undefined}
+      data-eyed={eyed ? "true" : undefined}
+      aria-hidden="true"
+    >
       <span className="minimap-stop-name">{label}</span>
     </div>
   )
@@ -97,17 +103,21 @@ function Stop({ pin, label, here }: { pin: Pin; label: string; here?: boolean })
  *  island to preview them on hover, and the two fought: the island turned,
  *  the spot moved out from under the cursor, the preview let go, the island
  *  turned back, and the spot came back under the cursor -- over and over, as
- *  long as the mouse stayed there. Travel is the list of names beside it. */
+ *  long as the mouse stayed there. Travel is the list of names beside it, and
+ *  pointing at a name is what turns the map now (see setMinimapHeadingFocus). */
 export function MinimapFace({
   labels,
   phase = "day",
   currentStop = null,
+  eyedStop = null,
   live = true,
 }: {
   labels?: Record<string, string>
   phase?: TimeOfDay
   /** Where the visitor is, lit. */
   currentStop?: string | null
+  /** The destination whose name the mouse is on, ringed. */
+  eyedStop?: string | null
   /** False keeps the island's renderer from existing at all, for a phone that
    *  only builds it while the map is open. */
   live?: boolean
@@ -168,6 +178,7 @@ export function MinimapFace({
           pin={stop.pin}
           label={labels?.[stop.id] ?? stop.id}
           here={stop.id === currentStop}
+          eyed={stop.id === eyedStop}
         />
       ))}
     </div>

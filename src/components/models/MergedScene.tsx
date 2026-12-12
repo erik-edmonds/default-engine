@@ -7,6 +7,7 @@ import { fallMaterial, seaMaterial, useWaterClock } from '@/components/canvas/Oc
 import { paintSandWetness, paintRockVariation } from '@/components/canvas/vertexColorNoise'
 import { createWoodRoughnessTexture } from '@/components/canvas/proceduralTextures'
 import { facet } from '@/helpers/facet'
+import { createSeaBase } from '@/components/canvas/seaBase'
 
 const ROCK_NODES = ['Object_46', 'Object_48', 'Object_50', 'Object_52', 'Object_54', 'Object_56', 'Object_44', 'Object_77'] as const
 
@@ -31,6 +32,11 @@ export function Merged(props: { [key: string]: unknown }) {
   // `unit` is each one's own scale, all the way up: see the groups below.
   const sea = useMemo(() => facet(nodes.New_Water.geometry, { unit: 0.084, edge: 1.7 }), [nodes])
   const fall = useMemo(() => facet(nodes.Object_4.geometry, { unit: 9.357, edge: 1.3 }), [nodes])
+  // The rock the sea sits in: see seaBase.ts. In the floating rock's own
+  // material, given colours of its own, and one-sided, since nothing sees
+  // into it.
+  const seaBase = useMemo(() => createSeaBase(), [])
+  useEffect(() => () => seaBase.dispose(), [seaBase])
   useWaterClock()
 
   useEffect(() => {
@@ -181,6 +187,14 @@ export function Merged(props: { [key: string]: unknown }) {
     return m
   }, [materials])
 
+  const seaBaseMaterial = useMemo(() => {
+    const m = (materials.IcoSphere_Material as THREE.MeshStandardMaterial).clone()
+    m.vertexColors = true
+    m.side = THREE.FrontSide
+    return m
+  }, [materials])
+  useEffect(() => () => seaBaseMaterial.dispose(), [seaBaseMaterial])
+
   const dockDeckMaterial = useMemo(() => {
     const m = (materials['02 - Default'] as THREE.MeshStandardMaterial).clone()
     m.roughness = 1.0
@@ -213,6 +227,15 @@ export function Merged(props: { [key: string]: unknown }) {
           material={seaMaterial}
           position={[-0.162, 0.687, 0.064]}
           scale={0.028}
+        />
+        <mesh
+          name="SeaBase"
+          receiveShadow
+          geometry={seaBase}
+          material={seaBaseMaterial}
+          position={[-0.162, 0.687, 0.064]}
+          scale={0.028}
+          raycast={() => null}
         />
         <group
           name="Dock"

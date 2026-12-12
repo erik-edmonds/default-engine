@@ -87,34 +87,27 @@ body {
   }
 }
 
-/* LoadingScreen's "Enter" affordance, once the point cloud has resolved
-   into the logo: a slow breathing glow signaling "this is now clickable",
-   distinct from the particles' own much smaller idle jitter. Only
-   scale/opacity are animated (never transform-for-position or opacity used
-   for the fade-in/out) since this class applies to an element whose own
-   positioning and ready/burst-driven fade are handled separately via
-   inline styles on its wrapper -- a CSS animation's keyframe values win
-   the cascade over inline styles for whichever properties it declares, so
-   animating position/fade here would fight that wrapper's own state. */
-@keyframes loading-enter-breathe {
-  0%, 100% {
-    opacity: 0.75;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.035);
-  }
+/* LoadingScreen's Enter: the word over the clouds, with a hairline under it
+   that draws out on hover and keyboard focus. */
+.boot-enter {
+  outline: none;
 }
-
-.loading-enter-pulse {
-  animation: loading-enter-breathe 2.2s ease-in-out infinite;
+.boot-enter::after {
+  content: "";
+  position: absolute;
+  left: calc(50% + 0.16em);
+  bottom: 0.35rem;
+  width: 2.2rem;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.7;
+  transform: translateX(-50%) scaleX(0.5);
+  transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.3, 1), opacity 0.4s ease;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .loading-enter-pulse {
-    animation: none;
-  }
+.boot-enter:hover::after,
+.boot-enter:focus-visible::after {
+  transform: translateX(-50%) scaleX(1.6);
+  opacity: 1;
 }
 
 /* JourneyRail -- the keyboard's way between the four destinations on desktop
@@ -754,7 +747,8 @@ html.custom-cursor * {
 .vision-name .is-sensed p { color: #6fd0ff }
 .vision-name.is-short h1,
 .vision-name.is-short .vision-name-title { font-size: 1.6rem; line-height: 1; letter-spacing: -0.02em }
-.vision-name.is-short .vision-name-face { display: flex; align-items: baseline; gap: 0.6rem }
+.vision-name.is-short .vision-name-face,
+.vision-name.is-short .vision-name-stamp { display: flex; align-items: baseline; gap: 0.6rem }
 .vision-name.is-short::before { content: none }
 .vision-name.is-short p { margin: 0; font-size: 0.95rem }
 
@@ -1008,6 +1002,12 @@ html[data-keyboard="true"] .keyboard-rail {
   transform: scale(calc(1.4 * var(--map-counter, 1)));
   box-shadow: 0 0 0 4px rgba(210, 90, 26, 0.3);
 }
+/* The one whose name the mouse is on, in the Atlas: ringed, not lit, so it
+   is never mistaken for where you are. */
+.minimap-stop[data-eyed="true"]:not([data-here="true"]) {
+  transform: scale(calc(1.25 * var(--map-counter, 1)));
+  box-shadow: 0 0 0 4px rgba(210, 90, 26, 0.55);
+}
 /* Its name over it, once the map is big enough to read one. */
 .minimap-stop-name {
   position: absolute;
@@ -1138,8 +1138,39 @@ html[data-keyboard="true"] .keyboard-rail {
 .atlas-more button:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px }
 .atlas-more button:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
 
-/* About, How to and Found, in place of the destinations. */
-.atlas-panel { display: flex; flex-direction: column; min-height: 0; max-width: 560px }
+/* ABOUT AND HOW TO: their title, their text and Back, and nothing else.
+   They used to open in the column beside the map, and on a phone that put
+   them under it, a scroll away. Now the map, the switches and the names step
+   aside and the panel has the whole screen.
+
+   The map is HIDDEN, not removed: display: none would size its canvas to
+   nothing and reallocate the drawing buffer twice, once each way. It keeps
+   its box and fades; the column lifts out of the layout over it. The
+   !important is for the opacity gsap and the corner state write inline. */
+.minimap-stage[data-panel] .minimap-stage-map {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 200ms ease, visibility 0s linear 200ms;
+}
+.minimap-stage[data-panel] .atlas-bar { display: none }
+.minimap-stage[data-panel] .atlas-side {
+  position: fixed;
+  inset: 0;
+  max-height: none;
+  margin: 0;
+  padding: calc(5rem + var(--safe-top, 0px)) calc(1.5rem + var(--safe-right, 0px)) calc(2rem + var(--safe-bottom, 0px)) calc(1.5rem + var(--safe-left, 0px));
+  border: 0;
+  align-items: center;
+  /* Centred while it fits, top-aligned if it ever did not, rather than
+     losing its title off the top of the screen. */
+  justify-content: safe center;
+}
+.atlas-panel { display: flex; flex-direction: column; width: 100%; max-width: 560px }
+.atlas-panel,
+.minimap-names,
+.atlas-more { animation: atlas-in 220ms ease both }
+@keyframes atlas-in { from { opacity: 0 } }
 .atlas-panel-head {
   display: flex;
   align-items: center;
@@ -1167,20 +1198,22 @@ html[data-keyboard="true"] .keyboard-rail {
 }
 .atlas-back:hover { color: #fff; border-color: #d25a1a }
 .atlas-back:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
-.atlas-panel-body { overflow-y: auto; padding: 18px 6px 4px 0; overscroll-behavior: contain }
+.atlas-panel-body { padding-top: 18px }
 
 .atlas-prose p { margin: 0 0 1rem; font-size: 0.95rem; line-height: 1.65; color: rgba(255, 255, 255, 0.8) }
 .atlas-prose p:last-child { margin-bottom: 0 }
 
 .atlas-guide { margin: 0 }
+/* A two-column table, action and how, tight enough that every row of it
+   fits a 667px-tall phone with nothing scrolling. */
 .atlas-guide > div {
   display: grid;
-  grid-template-columns: 11rem 1fr;
-  gap: 4px 18px;
-  padding: 10px 0;
+  grid-template-columns: 38% 1fr;
+  gap: 4px 16px;
+  padding: 8px 0;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 0.9rem;
-  line-height: 1.5;
+  font-size: 0.85rem;
+  line-height: 1.45;
 }
 .atlas-guide > div:first-child { border-top: 0; padding-top: 0 }
 .atlas-guide dt { font-weight: 700; color: #fff }
@@ -1255,7 +1288,7 @@ html[data-keyboard="true"] .keyboard-rail {
 .minimap-close:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
 
 /* A phone, or any narrow window: the map, then the destinations, then the
-   switches, one under another and scrolled as one page. */
+   switches, one under another, in one screen and never scrolled. */
 @media (max-width: 760px) {
   /* The stacked layout holds on the way out as well as in. It used to apply
      only while open, so the moment Close was pressed the stage dropped back to
@@ -1263,23 +1296,31 @@ html[data-keyboard="true"] .keyboard-rail {
      while they were fading. A phone has no corner to go back to anyway. */
   .minimap-stage[data-open="true"],
   .minimap-stage[data-corner="false"] {
+    /* Everything on the screen but the visible part of the map: the header
+       room, the names, About / How to and the switches. Measured at 393 x
+       852; the map is sized from what is left. */
+    --atlas-rest: 430px;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    overflow: hidden;
     padding: calc(4.25rem + var(--safe-top, 0px)) calc(1.25rem + var(--safe-right, 0px)) 0 calc(1.25rem + var(--safe-left, 0px));
   }
   .minimap-stage[data-open="true"] .minimap-scrim,
   .minimap-stage[data-corner="false"] .minimap-scrim { position: fixed }
-  .minimap-stage-panel { flex-direction: column; align-items: stretch; gap: 14px; flex: 0 0 auto }
+  .minimap-stage-panel { flex-direction: column; align-items: stretch; gap: 14px; flex: 0 0 auto; margin-bottom: 18px }
   /* The map is square and the island sits in its upper part, so the bottom
-     sixth of it is empty: the names come up into that, under a rule. */
+     sixth of it is empty: the names come up into that, under a rule.
+
+     ITS SIZE IS WHAT IS LEFT. Everything else on the screen is a fixed
+     height, so the map takes the rest, and gives way first on a short phone:
+     the full width at 852 tall, about 290px on a 667px iPhone SE. */
   .minimap-stage-map {
+    --map-size: min(100%, max(170px, calc((100dvh - var(--atlas-rest)) / 0.83)));
     flex: 0 0 auto;
-    width: min(100%, 58vh);
+    width: var(--map-size);
     align-self: center;
-    margin-bottom: calc(min(100%, 58vh) * -0.17);
+    margin-bottom: calc(var(--map-size) * -0.17);
   }
   /* The same full-width rule as the one over the switches. */
   .atlas-side {
@@ -1293,12 +1334,13 @@ html[data-keyboard="true"] .keyboard-rail {
   .minimap-name { padding: 10px 8px }
   .minimap-name-label { font-size: 1.15rem }
   .atlas-more { justify-content: center; padding-left: 0 }
-  .atlas-guide > div { grid-template-columns: 1fr }
   .atlas-bar {
     position: relative;
     flex: 0 0 auto;
     gap: 14px 14px;
-    margin: 18px calc(-1.25rem - var(--safe-right, 0px)) 0 calc(-1.25rem - var(--safe-left, 0px));
+    margin: 0 calc(-1.25rem - var(--safe-right, 0px)) 0 calc(-1.25rem - var(--safe-left, 0px));
+    /* Kept to the foot when there is height to spare. */
+    margin-top: auto;
     padding-left: calc(1.25rem + var(--safe-left, 0px));
     padding-right: calc(1.25rem + var(--safe-right, 0px));
   }

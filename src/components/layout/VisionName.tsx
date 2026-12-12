@@ -19,8 +19,12 @@ export function VisionName({ hidden, stamped, short }: { hidden: boolean; stampe
   return (
     <div ref={holdNode} className={`vision-name ${short ? "is-short" : ""}`}>
       <div className="vision-name-face is-seen">
-        <h1 data-cursor={cursor} className="animate-stamp">Erik{gap}Edmonds</h1>
-        {stamped && <p data-cursor={cursor}>Data Scientist</p>}
+        {/* The name and the line under it stamp down together, as one. The
+            line used to wait for the stamp to finish and then pop in. */}
+        <div className="vision-name-stamp animate-stamp">
+          <h1 data-cursor={cursor}>Erik{gap}Edmonds</h1>
+          <p data-cursor={cursor}>Data Scientist</p>
+        </div>
       </div>
       {/* Nothing in it that is not said elsewhere, and it would read as a
           second heading. */}

@@ -159,7 +159,10 @@ function streakMaterial() {
   })
 }
 
-export function ShootingStar() {
+/** The loading screen's sky is lower in the frame than the island's and has a
+ *  cloud sea across its foot, so it starts its stars higher (`startY`) and,
+ *  at evening, less often (`gap`). The island passes neither. */
+export function ShootingStar({ startY = START_Y, gap = GAP }: { startY?: readonly [number, number]; gap?: readonly [number, number] } = {}) {
   const mesh = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>>(null)
   const [geometry] = useState(() => new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0))
   const [material] = useState(streakMaterial)
@@ -203,7 +206,7 @@ export function ShootingStar() {
       let clear = false
       for (let attempt = 0; attempt < TRIES && !clear; attempt++) {
         const side = Math.random() < 0.5 ? -1 : 1
-        AT.set(-side * between(START_X), between(START_Y), 0.5).unproject(camera)
+        AT.set(-side * between(START_X), between(startY), 0.5).unproject(camera)
         AT.sub(camera.position).normalize().multiplyScalar(DISTANCE).add(camera.position)
         FROM.copy(AT)
         const fall = THREE.MathUtils.degToRad(between(FALL))
@@ -229,7 +232,7 @@ export function ShootingStar() {
     const t = r.age / r.life
     if (t >= 1) {
       r.active = false
-      r.wait = between(GAP) - r.life
+      r.wait = between(gap) - r.life
       node.visible = false
       return
     }
