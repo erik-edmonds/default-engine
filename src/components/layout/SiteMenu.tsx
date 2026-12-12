@@ -40,6 +40,7 @@ const GUIDE: { what: string; mouse: string; touch?: string }[] = [
   { what: "Travel", mouse: "Click a ring, or a spot on the map", touch: "Swipe up or down" },
   { what: "Step inside", mouse: "Double-click a portal", touch: "Press and hold a portal" },
   { what: "Change the time", mouse: "Click the cube, top right", touch: "Tap the cube, top right" },
+  { what: "See what a machine sees", mouse: "Click the empty sky, or press V", touch: "Drag the white ring, or tap it" },
   { what: "Ask a question", mouse: "Click the glowing beacon on the pier", touch: "Tap the glowing beacon on the pier" },
   { what: "Find secrets", mouse: "Click things. Some of them answer.", touch: "Tap things. Some of them answer." },
 ]

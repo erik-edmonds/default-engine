@@ -8,6 +8,7 @@ import { BlendFunction, Effect } from "postprocessing"
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js"
 
 import { sunState } from "@/helpers/sunTracker"
+import { vision } from "@/helpers/vision"
 
 // Warm gain for the flare's ghosts and streaks. This is a *gain*, not a
 // colour -- the effect multiplies by it, so the channel values run well wherever
@@ -48,15 +49,24 @@ class SunGlareEffect extends Effect {
     super("SunGlareEffect", /* glsl */ `
       uniform sampler2D glare;
       uniform float glareOn;
+      uniform vec2 lensAt;
+      uniform vec2 lensReach;
+      uniform float lensAll;
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
         outputColor = inputColor;
-        if (glareOn > 0.5) outputColor.rgb += texture2D(glare, uv).rgb;
+        // Not through the Lens, which sees no light.
+        if (glareOn > 0.5) outputColor.rgb += texture2D(glare, uv).rgb
+          * step(1.0, length((uv - lensAt) / lensReach)) * (1.0 - lensAll);
       }
     `, {
       blendFunction: BlendFunction.NORMAL,
       uniforms: new Map<string, THREE.Uniform>([
         ["glare", new THREE.Uniform(null)],
         ["glareOn", new THREE.Uniform(0)],
+        ["lensAt", new THREE.Uniform(new THREE.Vector2())],
+        // The circle's radius, as a share of the screen each way.
+        ["lensReach", new THREE.Uniform(new THREE.Vector2())],
+        ["lensAll", new THREE.Uniform(0)],
       ]),
     })
     this.flare = flare
@@ -73,6 +83,14 @@ class SunGlareEffect extends Effect {
 
   override setSize(width: number, height: number) {
     this.target.setSize(Math.max(1, Math.round(width * FLARE_SCALE)), Math.max(1, Math.round(height * FLARE_SCALE)))
+  }
+
+  /** Where the Lens is, on a page this size. */
+  keepOut(size: { width: number; height: number }) {
+    this.uniforms.get("lensAt")!.value.set(vision.x / size.width, 1 - vision.y / size.height)
+    const r = Math.max(vision.r, 0.001)
+    this.uniforms.get("lensReach")!.value.set(r / size.width, r / size.height)
+    this.uniforms.get("lensAll")!.value = vision.all
   }
 
   override update(renderer: THREE.WebGLRenderer, _inputBuffer: THREE.WebGLRenderTarget, delta: number) {
@@ -179,7 +197,8 @@ export function SunFlare() {
 
   useEffect(() => () => effect.dispose(), [effect])
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, size: page }) => {
+    effect.keepOut(page)
     const lensPosition = effect.flare.uniforms.get("lensPosition")
     const opacity = effect.flare.uniforms.get("opacity")
     if (!lensPosition || !opacity) return

@@ -6,6 +6,7 @@ import { EffectComposer, N8AO, SMAA, ToneMapping, wrapEffect } from "@react-thre
 import { BlendFunction, BloomEffect, EffectAttribute, FXAAEffect, SMAAPreset, ToneMappingMode, type EffectComposer as EffectComposerImpl } from "postprocessing"
 
 import { SunFlare } from "@/components/canvas/SunFlare"
+import { VisionLens } from "@/components/canvas/VisionLens"
 import { QUALITY, type QualityLevel } from "@/config/quality"
 
 /** N8AO's intensity while the paper world is up.
@@ -193,6 +194,8 @@ function Chain({ enabled, level, isCoarsePointer, inSky, shades }: PostEffectsPr
       {shades ? (
         <N8AO ref={onAo as never} halfRes depthAwareUpsampling={false} aoRadius={1.2} intensity={inSky ? AO_OFF : 1.2} distanceFalloff={1} quality={isCoarsePointer ? "performance" : "low"} />
       ) : <></>}
+      {/* The Lens. Before the glow, so that what it draws has some. */}
+      <VisionLens few={isCoarsePointer || level === "low"} />
       {/* Before Bloom, so the flare's hot core blooms like any other highlight
           rather than sitting flat on top of the image. */}
       <SunFlare />

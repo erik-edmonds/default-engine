@@ -331,7 +331,10 @@ export function SceneCursor() {
     // listener.
     const capture = { capture: true, passive: true } as const
 
-    const onDown = () => { pointerState.down = true }
+    const onDown = () => {
+      pointerState.down = true
+      pointerState.downOnTarget = cursorLock.current !== null
+    }
     const onUp = () => { pointerState.down = false }
     const onEnter = () => { pointerState.inWindow = true }
     const onLeave = () => {

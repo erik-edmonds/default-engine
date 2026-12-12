@@ -236,6 +236,9 @@ export const pointerState = {
   speed: 0,
   movedAt: 0,
   down: false,
+  /** A target was being held when the button last went down. What that click
+   *  does may let go of it, so afterwards is too late to ask. */
+  downOnTarget: false,
   inWindow: false,
   /** True when the pointer is inside the bounds of an element marked
    *  data-cursor="text". Hit-tested geometrically rather than through pointer

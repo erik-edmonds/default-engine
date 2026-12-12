@@ -18,8 +18,6 @@
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-display: var(--font-poppins);
-  --font-arima: var(--font-arima);
-  --font-raleway: var(--font-raleway);
   --font-nunito: var(--font-nunito);
 }
 
@@ -541,6 +539,100 @@ html.custom-cursor * {
   text-shadow:
     0 1px 2px rgba(8, 20, 28, 0.55),
     0 2px 14px rgba(8, 20, 28, 0.4);
+}
+
+/* The name, twice, and the circle the Lens cuts between them. --lens-* are
+   written by the frame loop; see VisionLens.tsx. */
+.vision-name {
+  --lens-r: 0px;
+  --lens-x: 0px;
+  --lens-y: 0px;
+  position: relative;
+  display: grid;
+}
+/* Something dark to stand on, fading out to nothing before it has an edge. */
+.vision-name::before {
+  content: "";
+  position: absolute;
+  inset: -28% -30% -62% -34%;
+  background: radial-gradient(closest-side, rgba(4, 24, 44, 0.62), rgba(4, 24, 44, 0.5) 45%, rgba(4, 24, 44, 0));
+}
+.vision-name-face {
+  grid-area: 1 / 1;
+  position: relative;
+  justify-self: start;
+  /* Room for what hangs outside the type, which the mask would trim. */
+  width: 100%;
+}
+.vision-name-face.is-seen {
+  mask-image: radial-gradient(circle var(--lens-r) at var(--lens-x) var(--lens-y), transparent calc(100% - 1px), #000);
+}
+.vision-name-face.is-sensed {
+  mask-image: radial-gradient(circle var(--lens-r) at var(--lens-x) var(--lens-y), #000 calc(100% - 1px), transparent);
+}
+.vision-name h1,
+.vision-name-title {
+  font-family: var(--font-bricolage), var(--font-nunito), sans-serif;
+  font-size: clamp(3rem, 1.6rem + 6vw, 7.75rem);
+  font-weight: 800;
+  line-height: 0.86;
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  color: #fff3e2;
+  text-shadow: 0 2px 24px rgba(4, 22, 40, 0.35);
+}
+.vision-name p {
+  margin-top: 0.7em;
+  font-size: clamp(1.15rem, 0.9rem + 0.75vw, 1.75rem);
+  font-weight: 700;
+  line-height: 1.1;
+  color: #ffe3c6;
+  text-shadow: 0 1px 3px rgba(4, 22, 40, 0.5);
+}
+.vision-name .is-sensed p { color: #6fd0ff }
+.vision-name.is-short h1,
+.vision-name.is-short .vision-name-title { font-size: 1.6rem; line-height: 1; letter-spacing: -0.02em }
+.vision-name.is-short .vision-name-face { display: flex; align-items: baseline; gap: 0.6rem }
+.vision-name.is-short::before { content: none }
+.vision-name.is-short p { margin: 0; font-size: 0.95rem }
+
+.vision-button {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  background: #ffffff;
+  color: #1a2230;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(8, 12, 20, 0.25);
+}
+.vision-button[aria-pressed="true"] { background: #0b1b25; color: #6fd0ff; box-shadow: inset 0 0 0 1px #24516b }
+@media (max-width: 639px), (max-height: 500px) {
+  .vision-button { width: 52px; padding: 0; justify-content: center }
+  .vision-button span { display: none }
+}
+
+.vision-handle {
+  position: fixed;
+  z-index: 10;
+  top: 0;
+  left: 0;
+  width: 60px;
+  height: 60px;
+  visibility: hidden;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.8);
+  touch-action: none;
+}
+.vision-handle::after {
+  content: "";
+  position: absolute;
+  inset: 24px;
+  border-radius: 50%;
+  background: #fff;
 }
 
 /* Safe-area insets, exposed as custom properties so the pinned chrome can fold

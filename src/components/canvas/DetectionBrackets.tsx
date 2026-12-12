@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
 import * as THREE from "three"
 import { useFrame, useThree } from "@react-three/fiber"
 import { Text } from "@react-three/drei"
@@ -20,6 +20,8 @@ import {
 } from "@/config/opticsTargets"
 import { opticsRun } from "@/helpers/optics"
 import { makeOrientedBox, measureOriented, type OrientedBox } from "@/helpers/orientedBounds"
+import { vision, visionOnly, visionShows } from "@/helpers/vision"
+import { VISION_DEPTH_GLSL, visionDepth } from "@/lib/vision/pass"
 import { scanUniforms } from "@/lib/optics/scanMaterial"
 
 /** Same font the portal captions and the hotspot labels load, so nothing new
@@ -68,8 +70,8 @@ const CLASS_COLOR = /*@__PURE__*/ (() =>
  *  reaches for a ref; module scope is the form the rest of this codebase uses
  *  (cameraBase.ts, sunTracker.ts, Sky.tsx's HOVER_COLOR).
  *
- *  Safe because exactly one DetectionBrackets is ever mounted: Scene.tsx
- *  renders it once, outside the island group. */
+ *  Shared by both DetectionBrackets there are, which is safe because neither
+ *  keeps anything here from one frame to the next. */
 const scratch = {
   centre: new THREE.Vector3(),
   size: new THREE.Vector3(),
@@ -79,7 +81,9 @@ const scratch = {
   edgeScale: new THREE.Vector3(),
   m: new THREE.Matrix4(),
   tint: new THREE.Color(),
-  boxes: Array.from({ length: OPTICS_MAX_TARGETS }, () => makeOrientedBox()),
+  /** Labels placed so far this frame, for the next to stay clear of. Four
+   *  numbers each, in CSS pixels: centre, baseline, half its width. */
+  placed: new Float32Array(OPTICS_TARGETS.length * 3),
 }
 
 type Slot = {
@@ -96,7 +100,36 @@ type Slot = {
   duckable: boolean
 }
 
-/** Closed wireframe boxes around whatever the survey finds.
+/** The Lens keeps its boxes behind whatever is in front of them. The survey's
+ *  are let through: it is meant to see the far side of the island. */
+const behindThings = (shader: THREE.WebGLProgramParametersWithUniforms) => {
+  Object.assign(shader.uniforms, visionDepth)
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying float vEyeZ;")
+    .replace("#include <project_vertex>", "#include <project_vertex>\nvEyeZ = -mvPosition.z;")
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", `#include <common>\nvarying float vEyeZ;\n${VISION_DEPTH_GLSL}`)
+    .replace(
+      "#include <clipping_planes_fragment>",
+      "#include <clipping_planes_fragment>\nif (vEyeZ * inverseZ(ivec2(gl_FragCoord.xy)) > 1.02) discard;",
+    )
+}
+
+/** Through the Lens, a thing smaller than this goes without its label: half
+ *  its size corner to corner, as a share of the window's height. */
+const LABEL_FROM = 0.07
+
+/** A label's size on screen, in CSS pixels, near enough to keep two apart. */
+const LABEL_PX = 13
+const LABEL_CHAR_PX = 10
+const LABEL_LINE_PX = 19
+
+/** Closed wireframe boxes around whatever is found, by one of two things.
+ *
+ *  `scan` is the beacon's survey, which finds what its wave has reached. `lens`
+ *  is the Lens, which finds what is inside its circle, and is drawn only there:
+ *  its boxes are hidden from the world and the Lens draws them itself.
+ *
  *
  *  COMPLETE BOXES, NOT CORNER BRACKETS. An earlier version drew eight corners
  *  of three arms each, reasoning from SceneCursor.tsx:159-161 that a closed
@@ -109,7 +142,8 @@ type Slot = {
  *  so thin boxes are the only reliable way to draw a line with thickness.
  *  drei's <Line> does honour it but costs a draw call per polyline -- fine for
  *  JourneyPath behind a ?path flag, not for seven hundred edges. */
-export function DetectionBrackets() {
+export function DetectionBrackets({ by }: { by: "scan" | "lens" }) {
+  const group = useRef<THREE.Group>(null)
   const mesh = useRef<THREE.InstancedMesh>(null)
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
@@ -120,10 +154,18 @@ export function DetectionBrackets() {
   /** Built at scan time, cleared after. Length varies with how much of the
    *  scene is mounted -- the seagull flock is absent at night. */
   const slots = useRef<Slot[]>([])
+  const boxes = useRef<OrientedBox[]>([])
   /** Which slot currently owns each spec's label, or -1. One label per config
    *  entry, so the two GROUP entries contribute one each rather than 48. */
   const labelOwner = useRef<number[]>(OPTICS_TARGETS.map(() => -1))
   const labels = useRef<(THREE.Object3D | null)[]>(OPTICS_TARGETS.map(() => null))
+
+  useEffect(() => {
+    const own = group.current
+    if (!own || by !== "lens") return
+    visionOnly.add(own)
+    return () => void visionOnly.delete(own)
+  }, [by])
 
   useLayoutEffect(() => {
     const m = mesh.current
@@ -141,7 +183,8 @@ export function DetectionBrackets() {
     if (!m) return
 
     const t = opticsRun.t
-    const scanning = t >= OPTICS_SCAN_AT && t < OPTICS_DONE_AT
+    const lensing = by === "lens"
+    const scanning = lensing ? visionShows() : t >= OPTICS_SCAN_AT && t < OPTICS_DONE_AT
 
     if (!scanning) {
       if (m.count !== 0 || slots.current.length > 0) {
@@ -163,12 +206,12 @@ export function DetectionBrackets() {
     // effect measured an island that was half-arrived and still moving". By
     // now the scene has been settled for seconds -- and the clouds, whose
     // placement is rolled per visit, are long since in place.
-    if (slots.current.length === 0) resolve(scene, slots.current)
+    if (slots.current.length === 0) resolve(scene, slots.current, boxes.current)
 
     // Boxes hold at full strength through the sweep AND the hold, then clear
     // over the same window the wash does, so the overlay and the wave leave
     // together rather than one outliving the other.
-    const fade = Math.min(1, Math.max(0, (t - OPTICS_FADE_AT) / OPTICS_FADE_SECONDS))
+    const fade = lensing ? 0 : Math.min(1, Math.max(0, (t - OPTICS_FADE_AT) / OPTICS_FADE_SECONDS))
     const radiusNow = scanUniforms.uScanRadius.value
 
     // World units per CSS pixel at unit distance, for this frame's lens.
@@ -177,6 +220,7 @@ export function DetectionBrackets() {
 
     const array = m.instanceMatrix.array as Float32Array
     let n = 0
+    let placed = 0
 
     for (let s = 0; s < slots.current.length; s++) {
       const slot = slots.current[s]
@@ -186,7 +230,8 @@ export function DetectionBrackets() {
       // A ducked cloud is invisible; its box would be the only thing left.
       const ducked = slot.duckable && head.scale.x < DUCKED_BELOW
 
-      if (!slot.hit && !ducked && radiusNow >= slot.trigger) slot.hit = true
+      if (lensing) slot.hit = inLens(slot, camera, size)
+      else if (!slot.hit && !ducked && radiusNow >= slot.trigger) slot.hit = true
       const want = slot.hit && !ducked ? 1 - fade : 0
       slot.pop += Math.sign(want - slot.pop) * Math.min(Math.abs(want - slot.pop), delta / POP_SECONDS)
 
@@ -260,18 +305,47 @@ export function DetectionBrackets() {
 
       // Only the slot holding this spec's label places it.
       const label = labels.current[slot.spec]
-      if (label && labelOwner.current[slot.spec] === s) {
+      const tooSmall =
+        lensing &&
+        (scratch.size.length() * worldScale) / 2 <
+          LABEL_FROM * size.height * pxToWorld * scratch.at.copy(scratch.centre).applyMatrix4(slot.bounds.matrix).distanceTo(camera.position)
+      if (label && labelOwner.current[slot.spec] === s && tooSmall) label.visible = false
+      else if (label && labelOwner.current[slot.spec] === s) {
         scratch.at
           .set(scratch.centre.x, box.max.y, scratch.centre.z)
           .applyMatrix4(slot.bounds.matrix)
         label.position.copy(scratch.at)
         label.position.y += thickness * 22
         label.quaternion.copy(camera.quaternion)
+        // UP, UNTIL IT IS CLEAR OF THE ONES ALREADY THERE. Erik stands in front
+        // of a beach ball, and the two captions landed on the same line.
+        scratch.at.copy(label.position).project(camera)
+        const labelX = (scratch.at.x * 0.5 + 0.5) * size.width
+        let labelY = (0.5 - scratch.at.y * 0.5) * size.height
+        const half = ((spec.label?.length ?? 0) * LABEL_CHAR_PX) / 2
+        const from = labelY
+        for (let k = 0; k < placed; k++) {
+          const i = k * 3
+          const apart = Math.abs(scratch.placed[i] - labelX) - scratch.placed[i + 2] - half
+          if (apart > 4 || Math.abs(scratch.placed[i + 1] - labelY) >= LABEL_LINE_PX) continue
+          labelY = scratch.placed[i + 1] - LABEL_LINE_PX
+          // And look again at the ones already passed, which this may now hit.
+          k = -1
+        }
+        scratch.placed[placed * 3] = labelX
+        scratch.placed[placed * 3 + 1] = labelY
+        scratch.placed[placed * 3 + 2] = half
+        placed++
+        scratch.edgeScale.set(0, 1, 0).applyQuaternion(camera.quaternion)
+        label.position.addScaledVector(
+          scratch.edgeScale,
+          (from - labelY) * pxToWorld * label.position.distanceTo(camera.position),
+        )
         // Scaled so the type holds a constant screen size, the same trick the
         // stroke uses. A fully faded label still costs a draw call, so it is
         // switched off rather than left at zero opacity.
         const d = label.position.distanceTo(camera.position)
-        label.scale.setScalar(d * pxToWorld * 13)
+        label.scale.setScalar(d * pxToWorld * LABEL_PX)
         label.visible = slot.pop > 0.35
       }
     }
@@ -288,13 +362,13 @@ export function DetectionBrackets() {
   })
 
   return (
-    <>
+    <group ref={group} visible={by === "scan"}>
       {/* NO PARENT TRANSFORM, and that is load-bearing: every matrix written
           above is already world-space. Parenting this under the island group
           would apply its scale-3 / rotate-100deg chain a second time. */}
       <instancedMesh
         ref={mesh}
-        name="optics-brackets"
+        name={`optics-brackets-${by}`}
         args={[undefined, undefined, CAP]}
         frustumCulled={false}
         renderOrder={990}
@@ -309,6 +383,7 @@ export function DetectionBrackets() {
             tint above is the whole colour. */}
         <meshBasicMaterial
           color="#ffffff"
+          {...(by === "lens" && { onBeforeCompile: behindThings })}
           transparent
           depthWrite={false}
           depthTest={false}
@@ -342,8 +417,18 @@ export function DetectionBrackets() {
           </Text>
         </object3D>
       ))}
-    </>
+    </group>
   )
+}
+
+/** Is the middle of it inside the circle? */
+function inLens(slot: Slot, camera: THREE.Camera, size: { width: number; height: number }) {
+  const { matrix, box } = slot.bounds
+  box.getCenter(scratch.at).applyMatrix4(matrix).project(camera)
+  if (scratch.at.z > 1) return false
+  const x = (scratch.at.x * 0.5 + 0.5) * size.width
+  const y = (0.5 - scratch.at.y * 0.5) * size.height
+  return vision.all > 0.5 || Math.hypot(x - vision.x, y - vision.y) < vision.r
 }
 
 /** Turn the config table into live slots.
@@ -351,11 +436,11 @@ export function DetectionBrackets() {
  *  Anything that cannot be found is skipped rather than erroring: the seagull
  *  flock unmounts at night and leaves its named group childless, and a GLB
  *  that changes a node name should cost one box rather than the overlay. */
-function resolve(scene: THREE.Scene, out: Slot[]) {
+function resolve(scene: THREE.Scene, out: Slot[], boxes: OrientedBox[]) {
   let boxIndex = 0
   const take = (spec: OpticsTarget, si: number, nodes: THREE.Object3D[], duckable: boolean) => {
     if (boxIndex >= OPTICS_MAX_TARGETS || nodes.length === 0) return
-    const bounds = scratch.boxes[boxIndex]
+    const bounds = (boxes[boxIndex] ??= makeOrientedBox())
     if (spec.box) {
       // Authored. Still needs the node, for its world matrix and scale -- the
       // box says what shape the thing is, the node says where it currently is.

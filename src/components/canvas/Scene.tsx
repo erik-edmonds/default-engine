@@ -266,7 +266,9 @@ export function Scene({ pokeballRef, showSeagulls = true }: { pokeballRef?: Reac
                 wants a bounds tree built over it either -- that Bvh exists for
                 merged.glb's 166 raycastable meshes. */}
             <OpticsPulse island={islandRef} />
-            <DetectionBrackets />
+            <DetectionBrackets by="scan" />
+            {/* Keyed on the one thing in its list that comes and goes. */}
+            <DetectionBrackets key={String(showSeagulls)} by="lens" />
         </>
     )
 }

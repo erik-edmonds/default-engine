@@ -5,6 +5,7 @@ import * as THREE from "three"
 import { useFrame } from "@react-three/fiber"
 import { Billboard, Text } from "@react-three/drei"
 import { suspend } from "suspend-react"
+import { visionAlso } from "@/helpers/vision"
 import gsap from "gsap"
 import { useAtomValue } from "jotai"
 import { cameraFlying } from "@/helpers/StateProvider"
@@ -254,6 +255,14 @@ export function CameraHotspot({
       }
     }
   })
+
+  // Drawn into the Lens as well: flooded, it is the only way to see the way out.
+  useEffect(() => {
+    const group = groupRef.current
+    if (!group) return
+    visionAlso.add(group)
+    return () => void visionAlso.delete(group)
+  }, [])
 
   useEffect(() => {
     if (pendingOffscreen) reportedOffscreenRef.current = false

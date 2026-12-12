@@ -7,6 +7,7 @@ import { useProgress } from "@react-three/drei"
 
 import { stepDown, stepUp, type QualityLevel } from "@/config/quality"
 import { batchScene } from "@/helpers/drawBatching"
+import { measureVisionPoints, visionCloud } from "@/lib/vision/points"
 import { warmRooms, warmupHeld } from "@/helpers/warmup"
 import { qualityIsAuto, qualityLevel, setAutoQuality } from "@/helpers/quality"
 
@@ -98,6 +99,7 @@ class Warmup {
     if (this.quiet < QUIET_FRAMES) return
     this.stage = "compile"
     this.afterFrame = batchScene(scene)
+    visionCloud.current = measureVisionPoints(scene)
 
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
     const previous = gl.getRenderTarget()

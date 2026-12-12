@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Poppins, Arima, Raleway, Nunito } from "next/font/google";
+import { Geist, Geist_Mono, Poppins, Bricolage_Grotesque, Nunito } from "next/font/google";
 import "./globals.css";
 import { Favicon } from "@/components/layout/Icon";
 import { AppStateProvider } from "@/helpers/StateProvider";
@@ -10,16 +10,10 @@ const nunito = Nunito({
   display: 'swap', 
   variable: '--font-nunito',
 }); 
-const arima = Arima({
+// The name on the island, and nothing else.
+const bricolage = Bricolage_Grotesque({
   subsets: ['latin'],
-  weight: ['300', '400', '700'], 
-  variable: '--font-arima',
-});
-
-const raleway = Raleway({
-  subsets: ['latin'],
-  weight: ['300', '400', '700'], 
-  variable: '--font-raleway',
+  variable: '--font-bricolage',
 });
 
 const geistSans = Geist({
@@ -99,7 +93,7 @@ export default function RootLayout({children,}: Readonly<{children: React.ReactN
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${poppins.variable} ${arima.variable} ${raleway.variable} ${nunito.variable} h-full antialiased`}>
+      className={`${geistSans.variable} ${geistMono.variable} ${poppins.variable} ${bricolage.variable} ${nunito.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <AppStateProvider>
           {/* fixed, not absolute: this sits outside page.tsx's wrapper and has

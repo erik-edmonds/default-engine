@@ -67,7 +67,11 @@ import { SceneCursor } from "@/components/layout/SceneCursor";
 import { useHintDirector } from "@/helpers/useHintDirector";
 import { useCoarsePointer } from "@/helpers/useCoarsePointer";
 import type { PokeballHandle } from "@/components/models/Pokeball";
-import { setSceneInputSuppressed } from "@/helpers/cursor";
+import { pointerState, setSceneInputSuppressed } from "@/helpers/cursor";
+import { setVisionAllowed, toggleVision } from "@/helpers/vision";
+import { VisionDriver } from "@/components/canvas/VisionLens";
+import { VisionButton, VisionHandle } from "@/components/layout/VisionControls";
+import { VisionName } from "@/components/layout/VisionName";
 import { useShortViewport } from "@/helpers/useShortViewport";
 import {
   JOURNEY_SCROLL_SCREENS,
@@ -779,6 +783,16 @@ export default function IslandExperience() {
   );
   const xrPhaseValue = useAtomValue(xrPhase);
   const xrArmedValue = useAtomValue(xrArmed);
+  // THE LENS HAS A PLACE WHEREVER THE ISLAND DOES. Not over a portal or a panel,
+  // not while the beacon has the world, and not at Contact, where the lights
+  // are down and there is nothing to see.
+  const visionHere =
+    started && revealStage >= 3 && !atContact && !openPortal && !mapOpen && !menuOpen && !lensOpen &&
+    !skySequenceValue && !xrArmedValue && (opticsPhaseValue === "idle" || opticsPhaseValue === "companion");
+  useEffect(() => {
+    setVisionAllowed(visionHere);
+    return () => setVisionAllowed(false);
+  }, [visionHere]);
   const setXrPhase = useSetAtom(xrPhase);
   useEffect(() => {
     if (!forceXrArm || !started) return;
@@ -1315,40 +1329,7 @@ export default function IslandExperience() {
                 }
           }
         >
-          <div className={isShortViewport ? "flex flex-row items-baseline gap-2" : "relative"}>
-            {revealStage >= 1 && <h1 data-cursor={nameHidden ? undefined : "text"} className={`scene-type animate-stamp font-nunito uppercase ${isShortViewport ? "text-2xl" : "text-[clamp(1.5rem,7.2vw,2.25rem)] sm:text-5xl md:text-6xl"} tracking-tight text-[#d25a1a]`}>Erik Edmonds</h1>}
-            {/* FLUID BELOW THE FIRST BREAKPOINT, because the name is twelve
-                characters and Tailwind's base step is a fixed 36px: at 404px
-                "ERIK EDMONDS" measured 400px wide against a 40px left inset
-                and lost its last letter off the right edge. Every breakpoint
-                here is min-width, so nothing below `sm` was ever adapting.
-                Clamped rather than stepped so a 320px phone is covered too,
-                and capped at the 2.25rem it used to be so `sm:` and up are
-                untouched. */}
-            {/* KEPT ON A LANDSCAPE PHONE, BESIDE THE NAME. It used to be
-                dropped there -- "at that height every line costs more than it
-                gives, and the role is the least load-bearing string on
-                screen". The first half of that was right and the second was
-                wrong: it is the only place on the island that states the
-                profession at all, and dropping it hid that from the device
-                most likely to see this site first.
-
-                It costs nothing to keep. The short-viewport container is
-                already `flex-row items-baseline`, so at a smaller size the
-                role sits on the SAME line as the name and the lockup is no
-                taller than it was. A landscape phone has width to spare; it
-                was height that was short. */}
-            {nameStamped && (
-              <p
-                data-cursor={nameHidden ? undefined : "text"}
-                className={`scene-type font-nunito font-semibold text-[#d25a1a] ${
-                  isShortViewport ? "text-sm" : "text-xl sm:text-2xl md:text-3xl"
-                }`}
-              >
-                Data Scientist
-              </p>
-            )}
-          </div>
+          {revealStage >= 1 && <VisionName hidden={nameHidden} stamped={nameStamped} short={isShortViewport} />}
         </div>
         {/* The sky journey's text, back in the DOM and visible again.
             
@@ -1385,6 +1366,7 @@ export default function IslandExperience() {
               the previous visit while this remounts with the loading screen
               up. See the note on the early return in AmbientBeds. */}
           <AmbientBeds currentPhase={currentPhase} started={started} />
+          <VisionButton />
           <SiteMenu
             soundToggle={<SoundToggle currentPhase={currentPhase} bare />}
             onOpenChange={setMenuOpen}
@@ -1483,6 +1465,12 @@ export default function IslandExperience() {
             setDragged(true)
           }}
           onPointerUp={() => setDragged(false)}
+          // A click on nothing. Not one the cursor was holding something for:
+          // what it holds is often not what is under it.
+          onPointerMissed={(event) => {
+            if (event.type !== "click" || isCoarsePointer || pointerState.downOnTarget) return;
+            toggleVision();
+          }}
           dpr={[1, maxDpr]} style={{ width: "100%", height: "100dvh" }}>
           {/* Everything about how hard this scene works the GPU is the quality
               level's to decide: config/quality.ts has the table, and this is the
@@ -1631,6 +1619,8 @@ export default function IslandExperience() {
                 loop rather than from a timer -- see RainRefraction.tsx. */}
             <RainRefraction />
             {started && !isCoarsePointer && <CursorDriver />}
+            {/* After the cursor, whose place it takes. */}
+            {started && <VisionDriver coarse={isCoarsePointer} />}
             {/* The view follows the cursor; the camera never moves. Same
                 desktop-only gate as CursorDriver -- it reads the same
                 pointerState, which SceneCursor only populates where there is a
@@ -1770,6 +1760,7 @@ export default function IslandExperience() {
             than hidden, so SceneCursor's own cleanup puts the OS pointer back
             and the driver does no per-frame work while the plate is up. */}
         {started && !isCoarsePointer && <SceneCursor />}
+        {started && isCoarsePointer && <VisionHandle />}
         {rainTriggered && <RainScene />}
       </div>
       {/* The scroll spacer -- now the travel axis for touch navigation, and
