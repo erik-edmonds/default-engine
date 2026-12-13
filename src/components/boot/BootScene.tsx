@@ -628,7 +628,11 @@ function World({ phase, coarse, onDrawn }: { phase: TimeOfDay; coarse: boolean; 
           {/* Further out than the island's, so the whole cloud sea is in
               front of them, and bigger by the same ratio. */}
           <Stars radius={420} depth={80} count={coarse ? 1500 : 3000} factor={22} saturation={1} fade speed={1} />
-          <Aurora materialRef={aurora} />
+          {/* Before the moon. Its disc is transparent and sits under nested
+              groups, which reset the renderOrder its parent sets, so by
+              distance alone the aurora sphere (centred on the camera) drew
+              last and laid its green over the disc. */}
+          <Aurora materialRef={aurora} renderOrder={-1} />
         </>
       )}
       {/* Stars falling at night, and now and then at evening, high enough to
