@@ -236,10 +236,14 @@ export function ShootingStar({ startY = START_Y, gap = GAP }: { startY?: readonl
       node.visible = false
       return
     }
-    // In quickly, out over the last third; the tail grows behind the head
-    // and draws in after it as it burns out.
+    // In quickly, out over the last third. The tail is never longer than the
+    // way the head has come, so its far end waits at the start until the
+    // head has drawn it out, then follows; as the star burns out it draws in
+    // after the head. Its far end only ever goes forward. Grown on a curve of
+    // its own, it grew faster than the head moved, and the back of the streak
+    // slid backwards past where the star began.
     const fade = Math.min(1, r.age / 0.1) * (1 - THREE.MathUtils.smoothstep(t, 0.7, 1))
-    const tail = r.tail * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 0.5
+    const tail = Math.min(r.tail, r.travel * t) * (1 - 0.85 * THREE.MathUtils.smoothstep(t, 0.7, 1)) + 0.5
     node.position.copy(FROM).addScaledVector(HEADING, r.travel * t)
     node.scale.set(tail, WIDTH, 1)
     node.material.uniforms.uFade.value = fade

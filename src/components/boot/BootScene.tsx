@@ -330,14 +330,46 @@ const PLANE_CROSSING = 35
 const PLANE_SCALE = 2.7
 /** The model's nose, as a turn about the vertical from +z. */
 const PLANE_NOSE = 0
+/** How far it flies out past the edge of the picture before it turns back,
+ *  in world units at its own distance: its own size, and the little the
+ *  camera turns after the pointer. */
+const PLANE_MARGIN = 12
+/** It waits off screen until the page has finished loading AND this many
+ *  frames in a row have come in on time. On a first visit the island is still
+ *  being parsed and compiled behind the loading screen, and every stall that
+ *  makes stopped the plane dead and jumped it on: on the live site, half a
+ *  second at a time. Clouds that move that slowly hide it; a plane does not. */
+const PLANE_STEADY_FRAMES = 30
+/** Late enough to be a stall: the ones on the live site ran from 67 ms to
+ *  730. A device that only manages 30 frames a second is under it. */
+const PLANE_LATE_FRAME = 1 / 20
+/** If it never settles, it flies anyway, this long after loading has
+ *  finished: a little jitter is better than no plane. */
+const PLANE_GIVE_UP = 6
 
 function BootPlane({ portrait }: { portrait: boolean }) {
   const group = useRef<THREE.Group>(null)
-  const flight = useRef({ t: 0.18, dir: 1, wait: 0 })
-  useFrame((_, delta) => {
+  const flight = useRef({ t: 0, dir: 1, wait: 0, started: false, steady: 0, loaded: 0 })
+  useFrame((state, delta) => {
     const g = group.current
     if (!g) return
     const f = flight.current
+    const camera = state.camera as THREE.PerspectiveCamera
+    // Where the edge of the picture is at the plane's distance, and so where
+    // its run has to start and end to be out of sight at both.
+    const edge = 120 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect + PLANE_MARGIN
+    const half = Math.max(portrait ? 48 : 105, edge)
+    if (!f.started) {
+      g.visible = false
+      f.steady = delta < PLANE_LATE_FRAME ? f.steady + 1 : 0
+      if (bootRig.progress < 99.5) return
+      f.loaded += Math.min(delta, 0.1)
+      if (f.steady < PLANE_STEADY_FRAMES && f.loaded < PLANE_GIVE_UP) return
+      // In from just past the left edge, not from wherever the run would
+      // have got to by now.
+      f.started = true
+      f.t = (half - edge) / (2 * half)
+    }
     const dt = Math.min(delta, 0.1)
     if (f.wait > 0) {
       f.wait -= dt
@@ -354,7 +386,6 @@ function BootPlane({ portrait }: { portrait: boolean }) {
     }
     g.visible = true
     const u = f.dir > 0 ? f.t : 1 - f.t
-    const half = portrait ? 48 : 105
     const arc = Math.sin(u * Math.PI)
     g.position.set(THREE.MathUtils.lerp(-half, half, u), CAMERA_HEIGHT + 13 + arc * 3, -120 + arc * 18)
     // Heading along the path, banked a little into the arc.
@@ -363,7 +394,7 @@ function BootPlane({ portrait }: { portrait: boolean }) {
     g.rotation.set(0, Math.atan2(dx, dz) + PLANE_NOSE, -0.12 * f.dir * Math.cos(u * Math.PI))
   })
   return (
-    <group ref={group} rotation-order="YXZ">
+    <group ref={group} rotation-order="YXZ" visible={false}>
       <Plane scale={PLANE_SCALE} />
     </group>
   )
