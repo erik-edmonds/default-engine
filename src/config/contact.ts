@@ -2,7 +2,7 @@ import { MOON_ISLAND_VIEWPOINT_POSITION } from "@/config/positions"
 import { CONTACT_LINKS } from "@/config/portals"
 
 /** THE CONTACT HOLOGRAM: a rune stone on the moon island, and the mark of
- *  wherever you would be writing to, standing over it in grains of stone.
+ *  wherever you would be writing to, standing over it in light.
  *
  *  Every number that shapes it is here; components/canvas/ContactHologram.tsx
  *  is only the machinery. */
@@ -32,8 +32,9 @@ export const CONTACT_YAW = Math.atan2(
   MOON_ISLAND_VIEWPOINT_POSITION.z - CONTACT_POSITION[2],
 )
 
-/** Beyond this the cloud is a static mesh: no simulation, no upload. From the
- *  beach it is a few dozen pixels, and springs nobody can see still cost. */
+/** Beyond this the icon stops turning and the cursor is not cast into it, and
+ *  the lights stay up when you only pass by. From the beach it is a few dozen
+ *  pixels. */
 export const CONTACT_LIVE_DISTANCE = 16
 /** Inside this the arrows and labels can be hovered, clicked and locked on
  *  to. Tighter than the above, so they never tug at a cursor that is only
@@ -61,42 +62,36 @@ export const STAGE_LAMPS = [
   { colour: "#582e4f", across: 10, above: 16, toward: 4, angle: 0.13, intensity: 1.7 },
 ]
 
-// --- the cloud ------------------------------------------------------------
+// --- the hologram ---------------------------------------------------------
 
-/** Grains per icon. The same number for each, because switching icons is a
- *  straight per-grain move from one set to the next. */
-export const CONTACT_GRAINS = 9000
-export const CONTACT_GRAINS_TOUCH = 4400
-/** Fewer grains, so bigger ones: at one size for both, the octocat on a phone
- *  is mostly the palm tree behind it. */
-export const CONTACT_GRAIN_RADIUS = 0.02
-export const CONTACT_GRAIN_RADIUS_TOUCH = 0.027
-/** Height of the glyph's centre above the stone, its size, its thickness. */
+/** Height of the icon's centre above the stone, its size, its thickness. */
 export const CONTACT_GLYPH = { y: 2.15, size: 1.4, depth: 0.14 }
 /** How far the icon and its net follow the stone's lean. At 0 they stand
  *  plumb and, from the side, hang off the back of it; at 1 they are square to
  *  its face and hang off the front. */
 export const CONTACT_LEAN = 0.3
 
-/** Spring back to shape, and the drag on the way. Slightly under-damped, so
- *  the shape arrives with a little give instead of snapping shut. */
-export const CONTACT_SPRING = 26
-export const CONTACT_DRAG = 7
-/** The cursor's reach into the cloud in world units, and how hard it pushes. */
-export const CONTACT_PUSH_RADIUS = 0.42
-export const CONTACT_PUSH = 46
+/** How the icon is drawn: in light, out of the stone's own orange.
+ *
+ *  `slices` is how many copies of the mark stand one behind another through
+ *  its thickness, so that turning it shows a solid and not a card. `lines` is
+ *  scanlines across the icon's height, and `climb` how many of them pass a
+ *  point each second. `sweep` is the seconds between the brighter bands that
+ *  run up it. `flicker` is how far the whole of it dips when it flickers, and
+ *  `tear` how far, as a share of its width, a torn band slides sideways. */
+export const CONTACT_HOLO = { slices: 9, lines: 90, climb: 0.7, sweep: 4.5, flicker: 0.2, tear: 0.05 }
+
+/** Where the cursor passes through the icon it breaks up: how far that
+ *  reaches, as a share of the icon's width, and how far the lines inside it
+ *  are thrown sideways at its centre. */
+export const CONTACT_GLITCH = { reach: 0.24, throw: 0.1 }
 
 /** Seconds to turn once, all the way round. */
 export const CONTACT_TURN_SECONDS = 9
 /** A name that has only just come to the middle does not open its link yet, or
  *  the second half of a double-click would. */
 export const CONTACT_SETTLE_MS = 500
-/** How the grains move when nothing is touching them.
- *
- *  `drift` is how far the whole surface crawls, in world units, and `speed` how
- *  fast. `loose` is how hard the wandering patches pull grains out of place.
- *  Past about twice this the LinkedIn mark stops being readable. */
-export const CONTACT_ALIVE = { drift: 0.026, speed: 1.9, loose: 1.6 }
+/** How long the scan that replaces one icon with the next takes to climb it. */
 export const CONTACT_SWITCH_SECONDS = 0.9
 
 // --- the icons ------------------------------------------------------------
@@ -108,8 +103,8 @@ export interface ContactIcon {
    *  loaded: no font this site ships carries either company's mark. */
   path: string
   /** The same outline with nothing cut out of it. What the mark leaves open
-   *  is filled, set back, in orange grains: without that the octocat is a hole
-   *  with a palm tree in it. */
+   *  gets a faint wash of light: without that the octocat is a hole with a
+   *  palm tree in it. */
   back: string
 }
 

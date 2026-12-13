@@ -57,7 +57,7 @@ const fragmentShader = /* glsl */ `
     // "dances" rather than sitting static, and this is what sells that.
     float drift = uTime * 0.025;
 
-    // A real aurora curtain has a fairly crisp *lower* edge (its base) and
+    // A real aurora curtain is brightest near its *lower* edge (its base) and
     // streams upward in rays that thin out and fade the higher they go --
     // not the other way around. One continuous wavy base line sweeps
     // gently across the sky (low frequency -- a single flowing arc, not
@@ -68,22 +68,31 @@ const fragmentShader = /* glsl */ `
     float base = 0.275 + baseWave * 0.1;
     float above = elevation - base; // 0 at the base, positive going up
 
-    // Sharp cutoff below the base -- nothing shows beneath it.
-    float baseCutoff = smoothstep(-0.025, 0.0, above);
+    // The base is soft, not cut. The curtain comes up out of the sky over
+    // about a twentieth of the elevation and is brightest a little above its
+    // base, and where it starts wavers ray by ray. A cutoff 0.025 wide, with
+    // the peak sitting right on it, drew a hard line under the whole band.
+    float ragged = (noise(vec2(h * 14.0 + drift * 1.6, 5.0)) - 0.5) * 0.035;
+    float rise = smoothstep(-0.06, 0.03, above + ragged);
 
     // Rays thin out going up from the base -- short length keeps the
     // whole effect compact rather than filling the sky.
     float rayLenNoise = noise(vec2(h * 20.0 + drift * 1.4, 3.0));
-    float rayLength = mix(0.05, 0.16, rayLenNoise);
-    float rayFade = exp(-max(above, 0.0) / rayLength);
+    float rayLength = mix(0.035, 0.11, rayLenNoise);
+    float rayFade = exp(-max(above - 0.02, 0.0) / rayLength);
 
-    float shape = baseCutoff * rayFade;
+    float shape = rise * rayFade;
 
     // Fine vertical texture within the rays themselves.
     float rayTexture = noise(vec2(h * 90.0 + drift * 2.0, elevation * 4.0 + uTime * 0.15));
     rayTexture = 0.6 + 0.5 * rayTexture;
 
-    float intensity = clamp(shape * rayTexture, 0.0, 1.0) * uOpacity;
+    // A faint glow with no rays in it, under the foot of the curtain and gone
+    // a little way into it, so the band sits in lit sky rather than on black.
+    float glow = 0.08 * smoothstep(-0.08, 0.0, above) * (1.0 - smoothstep(0.0, 0.07, above));
+    glow *= 0.7 + 0.6 * noise(vec2(h * 3.0 + drift * 0.8, 11.0));
+
+    float intensity = clamp(shape * rayTexture + glow, 0.0, 1.0) * uOpacity;
 
     // Magenta/pink bleeding through near the brightest core, same as real
     // aurora's mixed oxygen/nitrogen emission colors, via a slow

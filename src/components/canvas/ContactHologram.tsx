@@ -8,24 +8,17 @@ import * as THREE from "three"
 import { BeaconNet } from "@/components/models/BeaconNet"
 import { RuneSpill, RuneStone } from "@/components/models/RuneStone"
 import {
-  CONTACT_ALIVE,
-  CONTACT_DRAG,
+  CONTACT_GLITCH,
   CONTACT_GLYPH,
-  CONTACT_GRAIN_RADIUS,
-  CONTACT_GRAIN_RADIUS_TOUCH,
-  CONTACT_GRAINS,
-  CONTACT_GRAINS_TOUCH,
   CONTACT_GROUND_NORMAL,
+  CONTACT_HOLO,
   CONTACT_ICONS,
   CONTACT_LEAN,
   CONTACT_LIVE_DISTANCE,
   CONTACT_POSITION,
-  CONTACT_PUSH,
-  CONTACT_PUSH_RADIUS,
   CONTACT_REACH,
   CONTACT_SEAM,
   CONTACT_SETTLE_MS,
-  CONTACT_SPRING,
   CONTACT_SWITCH_SECONDS,
   CONTACT_TURN_SECONDS,
   CONTACT_YAW,
@@ -41,7 +34,7 @@ import {
   registerMagneticTarget,
   type MagneticTarget,
 } from "@/helpers/cursor"
-import { glyphPoints, type Glyph as GlyphCloud } from "@/helpers/glyphPoints"
+import { GLYPH_PAD, glyphMask } from "@/helpers/glyphMask"
 import { prefersReducedMotion } from "@/helpers/motion"
 import { stageRun } from "@/helpers/stage"
 import { useCoarsePointer } from "@/helpers/useCoarsePointer"
@@ -49,8 +42,9 @@ import { useCursorHover } from "@/helpers/useCursorHover"
 import { useSfx } from "@/helpers/useSfx"
 
 /** How you reach Erik: a rune stone on the moon island with light burning
- *  out of its carvings, and an icon built of stone grains standing over it. The
- *  cursor parts the grains; they always come back. The words underneath sit
+ *  out of its carvings, and the icon of wherever you would be writing to
+ *  projected over it, in the same orange light. Where the cursor passes
+ *  through it the image breaks up, and it comes back. The words underneath sit
  *  in a row: the bracketed one in the middle is the link, and pressing either
  *  of the others slides the row to bring it in. On a phone a swipe across the
  *  icon or the words does the same.
@@ -58,10 +52,11 @@ import { useSfx } from "@/helpers/useSfx"
  *  While you are here the rest of the world goes dark and two lamps come up on
  *  it. See helpers/stage.ts.
  *
- *  LIT STONE, NOT A GLOWING CLOUD, although "hologram" suggests the second.
- *  The island has broad daylight in two of its four phases, and additive
- *  particles against a pale sky are invisible. Grains that take the scene's
- *  own light hold up in all four. */
+ *  LIGHT, ADDED OVER THE TOP. The island has broad daylight in two of its four
+ *  phases, and added light against a pale sky is invisible, which is why the
+ *  first icon here was grains of lit stone. But the stage takes the world and
+ *  the sky down at every hour, so up close it always stands on dark. From the
+ *  beach it is a few pixels either way. */
 
 // --- shared, per frame ----------------------------------------------------
 
@@ -109,14 +104,12 @@ const PRESS_GAP_MS = 250
  *  cursor ignores touch on purpose. */
 const finger = { x: 0, y: 0, down: false }
 
-/** What a disturbed grain flashes, and what lights the glyph from below: the
- *  accent, hotter. */
+/** Where the cursor breaks the icon, and a hovered word: the accent, hotter. */
 const EMBER = new THREE.Color("#ff8a3d")
 const PALE = new THREE.Color("#eef2f3")
 /** Past white, so that it is white once the scene has been tone-mapped, and
  *  carries the faintest glow. */
 const BRIGHT = new THREE.Color(1.7, 1.75, 1.8)
-const ACCENT = new THREE.Color("#d25a1a")
 const INK = "#0b1b25"
 /** Subset to the letters these labels use. A file rather than the next/font
  *  face the rest of the site has: troika parses fonts itself and cannot read
@@ -132,280 +125,213 @@ const TO_LOCAL = new THREE.Matrix4()
 const MIDDLE = new THREE.Vector3()
 const SWIPE_CORNER = new THREE.Vector3()
 
-// --- the grains -----------------------------------------------------------
+// --- the icon -------------------------------------------------------------
 
-/** The cloud and its physics. A class because it is a machine with state --
- *  positions, velocities, where each grain belongs -- that advances once a
- *  frame and that React has no business knowing about. */
-class GrainCloud {
-  readonly geometry = new THREE.InstancedBufferGeometry()
-  readonly material: THREE.MeshStandardMaterial
+/** The icon's light. HOT is the stone's own burn (see RuneStone): orange
+ *  barely counts toward luminance, so it has to be well past 1.0 for Bloom to
+ *  take the rim. GLOW is the body of the mark, under the threshold. */
+const HOT = new THREE.Color(4, 0.6, 0.05)
+const GLOW = new THREE.Color(1, 0.24, 0.02)
+/** Across the plane each slice is drawn on, halo margin included. */
+const PLANE = (CONTACT_GLYPH.size * (24 + GLYPH_PAD * 2)) / 24
 
-  private readonly count: number
-  /** xyz + heat, the only thing uploaded per frame. */
-  private readonly state: THREE.InstancedBufferAttribute
-  private readonly velocity: Float32Array
-  private readonly icons: GlyphCloud[]
-  private readonly from: Float32Array
-  private readonly home: Float32Array
-  /** Per grain: a direction to scatter in mid-switch, and a delay. */
-  private readonly chance: Float32Array
-  private to: GlyphCloud
-  /** 1 on the mark, 0 on the orange fill. Uploaded only while switching. */
-  private readonly face: THREE.InstancedBufferAttribute
-  private readonly faceFrom: Float32Array
+/** Slices of one mark stacked through the icon's thickness, merged into one
+ *  mesh: one draw for all of them. The outer two carry most of the light and
+ *  the ones between are faint, so face on it reads as one mark with a rim and
+ *  turned it reads as a solid. Weights sum to one, so the shader's numbers are
+ *  what you see face on. */
+function slices(count: number) {
+  const half = PLANE / 2
+  const weights = Array.from({ length: count }, (_, i) => (i === 0 || i === count - 1 ? 1 : 0.2))
+  const total = weights.reduce((a, b) => a + b, 0)
+  const position: number[] = []
+  const uv: number[] = []
+  const weight: number[] = []
+  const index: number[] = []
+  for (let i = 0; i < count; i++) {
+    const z = (count === 1 ? 0 : i / (count - 1) - 0.5) * CONTACT_GLYPH.depth
+    position.push(-half, -half, z, half, -half, z, half, half, z, -half, half, z)
+    uv.push(0, 0, 1, 0, 1, 1, 0, 1)
+    for (let k = 0; k < 4; k++) weight.push(weights[i] / total)
+    const o = i * 4
+    index.push(o, o + 1, o + 2, o, o + 2, o + 3)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3))
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2))
+  geometry.setAttribute("aWeight", new THREE.Float32BufferAttribute(weight, 1))
+  geometry.setIndex(index)
+  return geometry
+}
+
+const HOLO_VERTEX = /* glsl */ `
+  attribute float aWeight;
+  varying vec2 vUv;
+  varying float vWeight;
+  void main() {
+    vUv = uv;
+    vWeight = aWeight;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const HOLO_FRAGMENT = /* glsl */ `
+  uniform sampler2D uFrom;
+  uniform sampler2D uTo;
+  uniform float uWipe;
+  uniform float uTime;
+  uniform float uMotion;
+  uniform vec2 uCursor;
+  uniform float uPoke;
+  uniform vec3 uHot;
+  uniform vec3 uGlow;
+  uniform vec3 uEmber;
+  uniform float uLines;
+  uniform float uClimb;
+  uniform float uSweep;
+  uniform float uFlicker;
+  uniform float uTear;
+  uniform float uReach;
+  uniform float uThrow;
+  varying vec2 vUv;
+  varying float vWeight;
+
+  float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+
+  void main() {
+    // Read the right way round from either side. It turns, and from behind
+    // a mark is mirrored; the change happens edge on, where nothing shows.
+    vec2 uv = vec2(gl_FrontFacing ? vUv.x : 1.0 - vUv.x, vUv.y);
+
+    // Now and then one band of the image slips sideways for a moment.
+    float slot = floor(uTime * 3.0);
+    float tearing = step(0.86, hash(slot)) * uMotion;
+    float torn = tearing * step(abs(vUv.y - hash(slot + 1.7)), 0.03 + 0.07 * hash(slot + 3.1));
+    uv.x += torn * (hash(slot + 5.3) - 0.5) * 2.0 * uTear;
+
+    // Where the cursor is, the lines are thrown about in short bands.
+    float near = uPoke * (1.0 - smoothstep(0.0, uReach, distance(vUv, uCursor)));
+    float band = floor(vUv.y * uLines * 0.25);
+    uv.x += near * (hash(band + floor(uTime * 24.0)) - 0.5) * 2.0 * uThrow;
+
+    // A switch is a scan climbing the icon: the new mark below it, the old
+    // one still above.
+    float bar = mix(-0.08, 1.08, uWipe);
+    vec3 m = vUv.y < bar ? texture2D(uTo, uv).rgb : texture2D(uFrom, uv).rgb;
+    float switching = step(0.0001, uWipe) * step(uWipe, 0.9999);
+    float across = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+    float scan = switching * across * exp(-abs(vUv.y - bar) * 70.0);
+
+    float mark = m.r;
+    float rim = mark * (1.0 - smoothstep(0.55, 0.85, m.g));
+    float halo = (1.0 - mark) * m.g;
+    float wash = m.b * (1.0 - mark);
+
+    // Scanlines, in the icon's own frame so they turn with it, climbing.
+    // Smoothed to their average once they are finer than a couple of pixels.
+    float y = vUv.y * uLines - uTime * uClimb * uMotion;
+    float s = 0.5 + 0.5 * sin(y * 6.2831853);
+    float line = mix(0.12, 1.0, s * s);
+    line = mix(line, 0.5, smoothstep(0.3, 0.7, fwidth(vUv.y * uLines)));
+    line = mix(line, 0.3 + 1.2 * hash(floor(y) + floor(uTime * 30.0)), near);
+
+    float sweepAt = mix(-0.2, 1.2, fract(uTime / uSweep));
+    float sweep = uMotion * exp(-pow((vUv.y - sweepAt) / 0.05, 2.0));
+    float flick = 1.0 - uFlicker * step(0.965, hash(floor(uTime * 14.0))) * uMotion;
+
+    vec3 colour = uGlow * ((mark * 0.55 + wash * 0.12) * line + halo * 0.3)
+      + uHot * (rim * 0.8 + sweep * mark * 0.3 + scan * (0.25 + 0.75 * m.g));
+    colour += uEmber * 2.4 * (mark * line + halo) * near;
+    gl_FragColor = vec4(colour * flick * vWeight, 1.0);
+    #include <colorspace_fragment>
+  }
+`
+
+/** The icon and what it is doing. A class because it is a machine with state
+ *  -- which mark, how far through a switch, where the cursor broke it -- that
+ *  advances once a frame and that React has no business knowing about. */
+class Hologram {
+  readonly geometry = slices(CONTACT_HOLO.slices)
+  readonly material: THREE.ShaderMaterial
+  private readonly masks = CONTACT_ICONS.map((icon) => glyphMask(icon.path, icon.back))
+  private showing = 0
   private progress = 1
   private readonly uniforms = {
-    uSeam: { value: 0 },
+    uFrom: { value: this.masks[0] as THREE.Texture | undefined },
+    uTo: { value: this.masks[0] as THREE.Texture | undefined },
+    uWipe: { value: 1 },
     uTime: { value: 0 },
-    uDrift: { value: 0 },
+    uMotion: { value: 1 },
+    uCursor: { value: new THREE.Vector2(-9, -9) },
+    uPoke: { value: 0 },
+    uHot: { value: HOT },
+    uGlow: { value: GLOW },
     uEmber: { value: EMBER },
-    uAccent: { value: ACCENT },
+    uLines: { value: CONTACT_HOLO.lines },
+    uClimb: { value: CONTACT_HOLO.climb },
+    uSweep: { value: CONTACT_HOLO.sweep },
+    uFlicker: { value: CONTACT_HOLO.flicker },
+    uTear: { value: CONTACT_HOLO.tear },
+    uReach: { value: CONTACT_GLITCH.reach },
+    uThrow: { value: CONTACT_GLITCH.throw },
   }
 
-  constructor(count: number, radius: number) {
-    this.count = count
-    this.icons = CONTACT_ICONS.map((icon, i) =>
-      glyphPoints(icon.path, icon.back, count, CONTACT_GLYPH.size, CONTACT_GLYPH.depth, 101 + i),
-    )
-    this.to = this.icons[0]
-    this.home = this.to.points.slice()
-    this.from = this.to.points.slice()
-    this.faceFrom = this.to.face.slice()
-    this.velocity = new Float32Array(count * 3)
-    this.chance = new Float32Array(count * 4)
-
-    const look = new Float32Array(count * 3)
-    const state = new Float32Array(count * 4)
-    for (let i = 0; i < count; i++) {
-      const h = (n: number) => {
-        const s = Math.sin((i + 1) * n) * 43758.5453
-        return s - Math.floor(s)
-      }
-      state.set(this.home.subarray(i * 3, i * 3 + 3), i * 4)
-      look[i * 3] = radius * (0.55 + h(12.9898) ** 2 * 1.15)
-      look[i * 3 + 1] = h(78.233) * Math.PI * 2
-      look[i * 3 + 2] = 0.62 + h(39.425) * 0.38
-      this.chance[i * 4] = h(4.1414) - 0.5
-      this.chance[i * 4 + 1] = h(94.673) - 0.5
-      this.chance[i * 4 + 2] = h(27.61) - 0.5
-      this.chance[i * 4 + 3] = h(51.77)
-    }
-
-    // A twenty-sided chip. Round enough to be a grain, cheap enough for
-    // thousands, and faceted like everything else on this island.
-    const chip = new THREE.IcosahedronGeometry(1, 0)
-    this.geometry.setAttribute("position", chip.getAttribute("position"))
-    this.geometry.setAttribute("normal", chip.getAttribute("normal"))
-    this.state = new THREE.InstancedBufferAttribute(state, 4)
-    this.state.setUsage(THREE.DynamicDrawUsage)
-    this.geometry.setAttribute("aGrain", this.state)
-    this.geometry.setAttribute("aLook", new THREE.InstancedBufferAttribute(look, 3))
-    this.face = new THREE.InstancedBufferAttribute(this.to.face.slice(), 1)
-    this.face.setUsage(THREE.DynamicDrawUsage)
-    this.geometry.setAttribute("aFace", this.face)
-    this.geometry.instanceCount = count
-
-    this.material = new THREE.MeshStandardMaterial({ color: "#b4b7b6", roughness: 0.95, flatShading: true })
-    this.material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.uniforms)
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          "#include <common>",
-          `#include <common>
-          attribute vec4 aGrain;
-          attribute vec3 aLook;
-          attribute float aFace;
-          uniform float uTime;
-          uniform float uDrift;
-          varying float vFace;
-          varying float vHeat;
-          varying float vShade;
-          varying float vLow;`,
-        )
-        .replace(
-          "#include <begin_vertex>",
-          // Each chip gets its own angle, or the light would catch every one
-          // of them on the same facet at once, and turns at its own pace.
-          //
-          // The drift is added here, on top of wherever the physics has put
-          // the grain, so a grain the cursor has pushed is still alive. It is
-          // three crossed swirls, one per axis, each bent by another: grains
-          // near each other move together, and the surface crawls.
-          `float roll = aLook.y + uTime * (aLook.z - 0.8) * 5.0;
-          float gc = cos(roll), gs = sin(roll);
-          vec3 g = aGrain.xyz;
-          vec3 drift = vec3(
-            sin(g.y * 8.0 + uTime + 2.0 * sin(g.z * 6.0 - uTime * 0.7)),
-            sin(g.z * 8.0 + uTime * 0.9 + 2.0 * sin(g.x * 6.0 + uTime * 0.6)),
-            sin(g.x * 8.0 - uTime * 1.1 + 2.0 * sin(g.y * 6.0 - uTime * 0.8)));
-          drift += 0.5 * vec3(sin(uTime * 2.1 + aLook.y * 7.0), cos(uTime * 1.7 + aLook.y * 11.0), sin(uTime * 1.9 + aLook.y * 5.0));
-          vec3 chip = position;
-          chip.xz = mat2(gc, gs, -gs, gc) * chip.xz;
-          chip.xy = mat2(gc, gs, -gs, gc) * chip.xy;
-          vec3 transformed = chip * aLook.x * (1.0 + aGrain.w * 0.25) + g + drift * vec3(1.0, 1.0, 0.35) * uDrift;
-          vHeat = aGrain.w;
-          vShade = aLook.z;
-          vFace = aFace;
-          vLow = exp(-(aGrain.y + ${(CONTACT_GLYPH.size / 2).toFixed(3)}) * 2.6);`,
-        )
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          "#include <common>",
-          `#include <common>
-          uniform float uSeam;
-          uniform vec3 uEmber;
-          uniform vec3 uAccent;
-          varying float vFace;
-          varying float vHeat;
-          varying float vShade;
-          varying float vLow;`,
-        )
-        .replace(
-          "#include <color_fragment>",
-          `#include <color_fragment>
-          diffuseColor.rgb = mix(mix(uAccent, diffuseColor.rgb, vFace) * vShade, uEmber, vHeat * 0.85);`,
-        )
-        .replace(
-          "#include <emissivemap_fragment>",
-          // The orange carries a little light of its own, so it stays the
-          // accent in shadow instead of going brown. The stone below warms
-          // the underside, and a floor keeps the mark legible at night.
-          `#include <emissivemap_fragment>
-          totalEmissiveRadiance += uEmber * vHeat * 0.4;
-          totalEmissiveRadiance += uAccent * (1.0 - vFace) * 0.45 * vShade;
-          totalEmissiveRadiance += (vec3(0.06) + uEmber * vLow * uSeam * 0.5) * vShade;`,
-        )
-    }
+  constructor() {
+    this.material = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: HOLO_VERTEX,
+      fragmentShader: HOLO_FRAGMENT,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
   }
 
   show(index: number) {
-    const next = this.icons[index]
-    if (!next || next === this.to) return
-    this.from.set(this.home)
-    this.faceFrom.set(this.face.array as Float32Array)
-    this.to = next
+    if (!this.masks[index] || index === this.showing) return
+    this.uniforms.uFrom.value = this.masks[this.showing]
+    this.uniforms.uTo.value = this.masks[index]
+    this.showing = index
     this.progress = 0
   }
 
-  /** `ray` is in the cloud's own turning frame, or null for no cursor. */
-  step(dt: number, time: number, seam: number, ray: THREE.Ray | null, still: boolean) {
-    this.uniforms.uSeam.value = seam
-    this.uniforms.uTime.value = time * CONTACT_ALIVE.speed
-    this.uniforms.uDrift.value = still ? 0 : CONTACT_ALIVE.drift
-    const { count, home, from, velocity, chance, faceFrom } = this
-    const { points: to, face: faceTo } = this.to
-    const face = this.face.array as Float32Array
-    const grain = this.state.array as Float32Array
+  /** `ray` is in the icon's own turning frame, or null for no cursor. */
+  step(dt: number, time: number, ray: THREE.Ray | null, still: boolean) {
+    const u = this.uniforms
+    u.uMotion.value = still ? 0 : 1
+    u.uTime.value = still ? 0 : time
+    if (this.progress < 1) this.progress = Math.min(1, this.progress + dt / (still ? 0.25 : CONTACT_SWITCH_SECONDS))
+    u.uWipe.value = this.progress
 
-    const switching = this.progress < 1
-    if (switching) this.progress = Math.min(1, this.progress + dt / (still ? 0.25 : CONTACT_SWITCH_SECONDS))
-    const p = this.progress
-
-    const drag = Math.exp(-CONTACT_DRAG * dt)
-    const cool = Math.exp(-3.2 * dt)
-    const reach2 = CONTACT_PUSH_RADIUS * CONTACT_PUSH_RADIUS
-
-    for (let i = 0; i < count; i++) {
-      const a = i * 3
-      const g = i * 4
-      if (switching) {
-        // Staggered, so the shape comes apart rather than sliding across.
-        const s = chance[g + 3] * 0.4
-        const t = Math.min(1, Math.max(0, (p - s) / 0.6))
-        const e = t * t * (3 - 2 * t)
-        face[i] = faceFrom[i] + (faceTo[i] - faceFrom[i]) * e
-        const loose = still ? 0 : Math.sin(e * Math.PI) * 0.75
-        home[a] = from[a] + (to[a] - from[a]) * e + chance[g] * loose
-        home[a + 1] = from[a + 1] + (to[a + 1] - from[a + 1]) * e + chance[g + 1] * loose
-        home[a + 2] = from[a + 2] + (to[a + 2] - from[a + 2]) * e + chance[g + 2] * loose
+    // Where the ray crosses the icon's middle plane, in its texture's terms.
+    // Edge on it crosses nowhere useful, and the break fades where it was.
+    let over = false
+    if (ray && Math.abs(ray.direction.z) > 0.08) {
+      const t = -ray.origin.z / ray.direction.z
+      if (t > 0) {
+        const x = (ray.origin.x + ray.direction.x * t) / PLANE + 0.5
+        const y = (ray.origin.y + ray.direction.y * t) / PLANE + 0.5
+        over = x > -0.05 && x < 1.05 && y > -0.05 && y < 1.05
+        if (over) u.uCursor.value.set(x, y)
       }
-
-      let x = grain[g]
-      let y = grain[g + 1]
-      let z = grain[g + 2]
-
-      // Patches that wander over the shape. Inside one the spring lets go and
-      // the grains fall behind the turn, sag and churn; when it moves on they
-      // are pulled back. One grain in eight or so at any time.
-      let spring = CONTACT_SPRING
-      let w = 0
-      if (!still) {
-        const hx = home[a]
-        const hy = home[a + 1]
-        const hz = home[a + 2]
-        w =
-          Math.sin(hx * 3.1 + time * 0.8 + Math.sin(hy * 2.3 - time * 0.55) * 1.2) *
-          Math.sin(hy * 2.9 - time * 0.7 + hz * 4 + Math.sin(hx * 1.9 + time * 0.45))
-        w = w > 0.55 ? ((w - 0.55) / 0.45) * (0.35 + chance[g + 3] * 0.9) * CONTACT_ALIVE.loose : 0
-        spring *= 1 - 0.7 * Math.min(1, w)
-      }
-      let fx = (home[a] - x) * spring
-      let fy = (home[a + 1] - y) * spring
-      let fz = (home[a + 2] - z) * spring
-      if (w > 0) {
-        const churn = time * 2.4 + chance[g + 3] * 19
-        fx += w * (-z * 2.6 + Math.sin(churn + y * 5) * 1.7)
-        fy += w * (Math.sin(churn * 0.8 + x * 5) * 1.6 - 0.8)
-        fz += w * (x * 2.6 + Math.cos(churn * 1.1 + y * 4) * 1.7)
-      }
-
-      let heat = grain[g + 3] * cool
-      if (ray) {
-        // Away from the LINE of sight, not from a point on it, so the hole
-        // goes all the way through and you can see sky in it.
-        const ox = x - ray.origin.x
-        const oy = y - ray.origin.y
-        const oz = z - ray.origin.z
-        const along = ox * ray.direction.x + oy * ray.direction.y + oz * ray.direction.z
-        const px = ox - ray.direction.x * along
-        const py = oy - ray.direction.y * along
-        const pz = oz - ray.direction.z * along
-        const d2 = px * px + py * py + pz * pz
-        if (d2 < reach2) {
-          const d = Math.sqrt(d2) + 1e-4
-          const f = 1 - d / CONTACT_PUSH_RADIUS
-          const push = (f * f * CONTACT_PUSH) / d
-          fx += px * push
-          fy += py * push
-          fz += pz * push
-          if (f > heat) heat = f
-        }
-      }
-
-      velocity[a] = (velocity[a] + fx * dt) * drag
-      velocity[a + 1] = (velocity[a + 1] + fy * dt) * drag
-      velocity[a + 2] = (velocity[a + 2] + fz * dt) * drag
-      x += velocity[a] * dt
-      y += velocity[a + 1] * dt
-      z += velocity[a + 2] * dt
-      grain[g] = x
-      grain[g + 1] = y
-      grain[g + 2] = z
-      grain[g + 3] = heat
     }
-    this.state.needsUpdate = true
-    if (switching) this.face.needsUpdate = true
+    u.uPoke.value = THREE.MathUtils.damp(u.uPoke.value, over && !still ? 1 : 0, over ? 14 : 5, dt)
   }
 
   dispose() {
     this.geometry.dispose()
     this.material.dispose()
+    this.masks.forEach((mask) => mask.dispose())
   }
 }
 
 function Glyph({ active }: { active: number }) {
   const coarse = useCoarsePointer()
   const turn = useRef<THREE.Group>(null)
-  const cloud = useMemo(
-    () =>
-      coarse
-        ? new GrainCloud(CONTACT_GRAINS_TOUCH, CONTACT_GRAIN_RADIUS_TOUCH)
-        : new GrainCloud(CONTACT_GRAINS, CONTACT_GRAIN_RADIUS),
-    [coarse],
-  )
+  const [holo] = useState(() => new Hologram())
   const still = useMemo(() => prefersReducedMotion(), [])
-  useEffect(() => () => cloud.dispose(), [cloud])
+  useEffect(() => () => holo.dispose(), [holo])
 
   /** Where it has turned to, and the radians a switch still has to throw in:
    *  one full revolution each. */
@@ -418,8 +344,8 @@ function Glyph({ active }: { active: number }) {
     const forward = (active - shown.current + count) % count === 1
     if (!still) spin.current = (forward ? -1 : 1) * Math.PI * 2
     shown.current = active
-    cloud.show(active)
-  }, [active, cloud, still])
+    holo.show(active)
+  }, [active, holo, still])
 
   // A finger, by window listener and passive: the island scrolls on touch, so
   // this watches the gesture go past without ever claiming it.
@@ -444,7 +370,6 @@ function Glyph({ active }: { active: number }) {
     const group = turn.current
     if (!group || !live.awake) return
     const delta = Math.min(rawDelta, 1 / 30)
-    const time = state.clock.elapsedTime
 
     spin.current = THREE.MathUtils.damp(spin.current, 0, 3.4, delta)
     angle.current = still ? 0.35 : (angle.current + (delta / CONTACT_TURN_SECONDS) * Math.PI * 2) % (Math.PI * 2)
@@ -461,14 +386,12 @@ function Glyph({ active }: { active: number }) {
       group.updateWorldMatrix(true, false)
       LOCAL_RAY.copy(CASTER.ray).applyMatrix4(TO_LOCAL.copy(group.matrixWorld).invert())
     }
-    cloud.step(delta, time, live.seam, pointing ? LOCAL_RAY : null, still)
+    holo.step(delta, state.clock.elapsedTime, pointing ? LOCAL_RAY : null, still)
   })
 
   return (
     <group ref={turn} position={OVERHEAD}>
-      {/* Never culled: the bounds three would compute are those of one chip
-          at the origin. */}
-      <mesh geometry={cloud.geometry} material={cloud.material} frustumCulled={false} />
+      <mesh geometry={holo.geometry} material={holo.material} />
     </group>
   )
 }
