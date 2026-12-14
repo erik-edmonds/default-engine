@@ -15,4 +15,4 @@ export const ISLAND_FOV_Y = 50
 export const ISLAND_FOV_Y_PORTRAIT = 72
 
 /** Where the avatar rests on the island. */
-export const AVATAR_BASE_POSITION: [number, number, number] = [-1.3, -1.9, 1]
+export const AVATAR_BASE_POSITION: [number, number, number] = [-1.3, -1.94, 1]

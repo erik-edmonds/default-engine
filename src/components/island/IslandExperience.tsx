@@ -104,6 +104,7 @@ import { stageRun } from "@/helpers/stage";
 import RainScene from "@/components/canvas/RainScene";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import PhaseCube from "@/components/canvas/PhaseCube";
+import { FestiveToggle } from "@/components/layout/FestiveToggle";
 import { NavigationProvider } from "@/components/layout/Navigation";
 import { LoadingScreen, type LoadingScreenHandle } from "@/components/layout/LoadingScreen";
 import { JourneyRail } from "@/components/layout/JourneyRail";
@@ -1183,9 +1184,16 @@ export default function IslandExperience() {
             <ScrollHint ready={scrollHintReady} dismissed={opticsPhaseValue !== "idle"} place={isShortViewport ? "foot" : "above-name"} />
           )}
         </div>
+        {/* Padded by 0.75rem all round and pulled out by the same, so the
+            controls sit where they always did but a click that lands just off
+            one, or between two, hits this row and does nothing. The drawn
+            cursor trails the real one by up to about fifteen pixels, so a
+            click that looks to be on the tree can be just beside it; without
+            the margin it fell through to the scene, where a click on nothing
+            turns machine view on. */}
         <div
-          className={`flex flex-row items-center gap-2 absolute z-10 transition-opacity duration-300 ${(sceneReady && revealStage < 2) || atlasOpen ? "invisible opacity-0" : "visible opacity-100"}`}
-          style={{ top: "calc(1.25rem + var(--safe-top))", right: "calc(1.25rem + var(--safe-right))" }}
+          className={`flex flex-row items-center gap-2 p-3 absolute z-10 transition-opacity duration-300 ${(sceneReady && revealStage < 2) || atlasOpen ? "invisible opacity-0" : "visible opacity-100"}`}
+          style={{ top: "calc(0.5rem + var(--safe-top))", right: "calc(0.5rem + var(--safe-right))" }}
         >
           {/* THE SOUND TOGGLE LIVES IN THE ATLAS, along its foot. It owns no
               audio -- the beds are AmbientBeds, mounted once below -- so it
@@ -1200,6 +1208,7 @@ export default function IslandExperience() {
           <AmbientBeds currentPhase={currentPhase} started={started} />
           <VisionKeys />
           <VisionPinch />
+          <FestiveToggle />
           <SiteMenu open={atlasOpen} onOpen={() => setAtlasOpen(true)} />
           <PhaseCube from={dayFrom} phase={day} transitionSeconds={transitionSeconds} onAdvance={skipAhead} />
           {/* NO VR BUTTON HERE ANY MORE. The way into VR is the headset
@@ -1258,9 +1267,12 @@ export default function IslandExperience() {
           }}
           onPointerUp={() => setDragged(false)}
           // A click on nothing. Not one the cursor was holding something for:
-          // what it holds is often not what is under it.
+          // what it holds is often not what is under it. And only one that
+          // landed on the canvas itself, not on an overlay drawn into its
+          // wrapper, which r3f hears too.
           onPointerMissed={(event) => {
             if (event.type !== "click" || isCoarsePointer || pointerState.downOnTarget) return;
+            if (!(event.target instanceof HTMLCanvasElement)) return;
             toggleVision();
           }}
           dpr={[1, maxDpr]} frameloop={islandParked ? "never" : "always"} style={{ width: "100%", height: "100dvh" }}>

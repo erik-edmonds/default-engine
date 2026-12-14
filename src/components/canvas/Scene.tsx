@@ -16,6 +16,10 @@ import { Gull } from "@/components/models/Gull"
 import { SeagullFlock } from "@/components/canvas/SeagullFlock"
 import { Thunder } from "@/components/canvas/Thunder"
 import { RainController } from "@/components/canvas/RainController"
+import { FestiveDriver } from "@/components/canvas/FestiveDriver"
+import { Snow } from "@/components/canvas/Snow"
+import { ChristmasTree } from "@/components/canvas/ChristmasTree"
+import { SnowDrifts } from "@/components/canvas/SnowDrifts"
 import { Sign } from "@/components/models/Sign"
 import { Hologram } from "@/components/models/Hologram"
 import { opticsRun } from "@/helpers/optics"
@@ -149,6 +153,14 @@ export function Scene({ showSeagulls = true }: { showSeagulls?: boolean }) {
                 which cloud fired them. */}
             <Thunder />
             <RainController />
+            {/* Christmas mode, switched by the tree beside the time-of-day
+                cube: the driver eases it in and out, and everything below
+                follows. The tree and drifts drop onto the island by raycast,
+                hence the ref. */}
+            <FestiveDriver />
+            <Snow />
+            <ChristmasTree island={islandRef} />
+            <SnowDrifts island={islandRef} />
             <Guitar scale={0.25} position={[-0.16,-0.7,0.99]} rotation={[-Math.PI/12,Math.PI/3,Math.PI/2]}/>
             {/* Named so the minimap can leave the birds out of its overhead
                 photograph: they are scenery, they move, and on a map they read

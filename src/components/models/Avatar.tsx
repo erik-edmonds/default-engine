@@ -1,10 +1,15 @@
 import type { ThreeElements } from '@react-three/fiber'
 import * as THREE from 'three'
-import { useRef, useEffect, useMemo } from 'react'
+import { Suspense, useRef, useEffect, useMemo } from 'react'
 import { useAnimations } from '@react-three/drei'
 import { SkeletonUtils } from 'three-stdlib'
-import { useFrame } from '@react-three/fiber'
+import { createPortal, useFrame } from '@react-three/fiber'
 import { useGLTF } from '@/helpers/useGLTF'
+import { Hat } from '@/components/holidays/christmas/Hat'
+import { Beard } from '@/components/holidays/christmas/Beard'
+import { BEARD_FIT, HAT_FIT, SWAP, type Fit } from '@/config/christmas'
+import { SparkleBurst } from '@/components/canvas/SparkleBurst'
+import { festiveRun, festiveWindow } from '@/helpers/festive'
 
 /** Scratch for the arm reflection below.
  *
@@ -168,9 +173,66 @@ export function Avatar(props: ThreeElements['group']) {
     }
   })
 
+  // CHRISTMAS: hat and beard, parented to the head bone itself so the idle
+  // animation carries them. A portal rather than a child of the group above,
+  // because the bone lives inside the cloned model, not in this JSX.
+  const head = useMemo(() => model.getObjectByName('head') ?? null, [model])
+
   return (
     <group ref={group} {...props} dispose={null}>
       <primitive object={model} />
+      {head &&
+        createPortal(
+          <Suspense fallback={null}>
+            <Festive fit={HAT_FIT}>
+              <Hat />
+            </Festive>
+            {/* A little pop of sparkle round his head as they go on. */}
+            <SparkleBurst
+              from={SWAP.dress[0] - 0.02}
+              to={SWAP.dress[0] + 0.26}
+              radius={0.32}
+              height={0.5}
+              size={0.35}
+              seed={41}
+              position={[0, 0.25, 0]}
+            />
+            <Festive fit={BEARD_FIT}>
+              <Beard />
+            </Festive>
+          </Suspense>,
+          head,
+        )}
+    </group>
+  )
+}
+
+/** Grows to `scale` from nothing as Christmas mode comes in, with a small
+ *  overshoot on the way, and is gone (not drawn) when it is off. */
+function Festive({ fit, children }: { fit: Fit; children: React.ReactNode }) {
+  const ref = useRef<THREE.Group>(null)
+  // Drawn at a speck for its first couple of frames, so its shaders compile
+  // while nothing is happening rather than mid-swap, where the hitch showed.
+  const warm = useRef(2)
+  useFrame(() => {
+    const g = ref.current
+    if (!g) return
+    if (warm.current > 0) {
+      warm.current--
+      g.visible = true
+      g.scale.setScalar(1e-4)
+      return
+    }
+    const a = festiveWindow(festiveRun.amount, SWAP.dress[0], SWAP.dress[1])
+    g.visible = a > 0.001
+    // easeOutBack: up to about 1.1 at two thirds of the way, then settles.
+    const c = 1.7
+    const k = 1 + (c + 1) * Math.pow(a - 1, 3) + c * Math.pow(a - 1, 2)
+    g.scale.setScalar(fit.scale * Math.max(k, 0))
+  })
+  return (
+    <group ref={ref} position={fit.position} rotation={fit.tilt ?? [0, 0, 0]} scale={0} visible={false}>
+      <group rotation={fit.rotation}>{children}</group>
     </group>
   )
 }

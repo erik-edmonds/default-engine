@@ -191,6 +191,8 @@ export function Merged(props: { [key: string]: unknown }) {
     const m = (materials.IcoSphere_Material as THREE.MeshStandardMaterial).clone()
     m.vertexColors = true
     m.side = THREE.FrontSide
+    // No Christmas snow on the sea floor showing through the water.
+    m.userData.snowless = true
     return m
   }, [materials])
   useEffect(() => () => seaBaseMaterial.dispose(), [seaBaseMaterial])
@@ -199,6 +201,8 @@ export function Merged(props: { [key: string]: unknown }) {
     const m = (materials['02 - Default'] as THREE.MeshStandardMaterial).clone()
     m.roughness = 1.0
     m.roughnessMap = createWoodRoughnessTexture()
+    // The dock stays clear of Christmas snow (lib/optics/scanMaterial).
+    m.userData.snowless = true
     return m
   }, [materials])
 
@@ -206,6 +210,8 @@ export function Merged(props: { [key: string]: unknown }) {
     const m = (materials['08 - Default'] as THREE.MeshStandardMaterial).clone()
     m.roughness = 1.0
     m.roughnessMap = createWoodRoughnessTexture()
+    // The dock stays clear of Christmas snow (lib/optics/scanMaterial).
+    m.userData.snowless = true
     return m
   }, [materials])
 

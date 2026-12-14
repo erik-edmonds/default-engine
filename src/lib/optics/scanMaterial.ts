@@ -2,6 +2,7 @@ import * as THREE from "three"
 
 import { OPTICS_WAVE_COLOR } from "@/config/optics"
 import { CLOUD_SHADE_GLSL, cloudShade } from "@/lib/cloudShade"
+import { SNOW_GLSL } from "@/lib/snowCover"
 
 /** THE SURVEY WAVE, injected into materials that already exist.
  *
@@ -85,7 +86,29 @@ export const scanUniforms = {
    *  light rig down to 0.16 the terrain is far below the 0.9 threshold, so
    *  this can add without pulling sand into the bloom pass. */
   uScanTrailAdd: { value: 0 },
+  /** Christmas mode's snow on the island, 0 to 1. Written every frame by
+   *  FestiveDriver from festiveRun.amount; a uniform for the same reason as
+   *  uScanAmp, so turning the mode on and off never recompiles anything. */
+  uSnow: { value: 0 },
 }
+
+/** CHRISTMAS SNOW on whatever faces up, with bare patches: where it lies is
+ *  lib/snowCover.ts (shared with the blanket of real snow on the beach).
+ *  Here it is painted: near-white with a cool cast, plus a small cool lift
+ *  that keeps it brighter than the sand at sunset and visible by moonlight,
+ *  far below the bloom threshold. */
+/** After color_fragment, so the snow replaces the surface's own colour and is
+ *  then lit by the scene's lights like any other surface; roughness after
+ *  roughnessmap_fragment, so the snow is matte however polished the thing it
+ *  lies on. */
+const SNOW_COLOR_BODY = /* glsl */ `
+	float snowMask = ( uSnow * uSnowable ) > 0.0 ? snowCover( vScanWorld ) * uSnow * uSnowable : 0.0;
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.97, 0.99, 1.0 ), snowMask );
+	totalEmissiveRadiance += vec3( 0.80, 0.88, 1.0 ) * 0.07 * snowMask;
+`
+const SNOW_ROUGH_BODY = /* glsl */ `
+	roughnessFactor = mix( roughnessFactor, 0.9, snowMask );
+`
 
 const FRAG_PARS = /* glsl */ `
 uniform vec3  uScanOrigin;
@@ -97,8 +120,11 @@ uniform float uScanTrailLen;
 uniform float uScanEdgeGain;
 uniform float uScanTrailMix;
 uniform float uScanTrailAdd;
+uniform float uSnow;
+uniform float uSnowable;
 varying vec3  vScanWorld;
 ${CLOUD_SHADE_GLSL}
+${SNOW_GLSL}
 `
 
 // `luminance()` is NOT declared here and must not be: three injects it into
@@ -177,12 +203,19 @@ const VERT_BODY = /* glsl */ `
 
 /** ONE function object, shared by every patched material, and that matters --
  *  see the cache-key note below. */
-function scanOnBeforeCompile(shader: {
-  vertexShader: string
-  fragmentShader: string
-  uniforms: Record<string, unknown>
-}) {
+function scanOnBeforeCompile(
+  this: THREE.Material,
+  shader: {
+    vertexShader: string
+    fragmentShader: string
+    uniforms: Record<string, unknown>
+  },
+) {
   Object.assign(shader.uniforms, scanUniforms, cloudShade)
+  // This material's own, not shared: whether Christmas snow may settle on it.
+  // three calls this once per material (per program it needs), with `this`
+  // the material, so each gets the right value under the one constant key.
+  shader.uniforms.uSnowable = { value: this.userData.snowless === true ? 0 : 1 }
 
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", `#include <common>\n${VERT_PARS}`)
@@ -193,6 +226,8 @@ function scanOnBeforeCompile(shader: {
 
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <common>", `#include <common>\n${FRAG_PARS}`)
+    .replace("#include <color_fragment>", `#include <color_fragment>\n${SNOW_COLOR_BODY}`)
+    .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\n${SNOW_ROUGH_BODY}`)
     // BEFORE opaque_fragment, whose whole body is
     //   gl_FragColor = vec4( outgoingLight, diffuseColor.a );
     // Anchoring on tonemapping_fragment instead -- the obvious choice -- is
@@ -214,7 +249,7 @@ function scanOnBeforeCompile(shader: {
  *  compiled program, non-deterministically. Naming the key forces a second
  *  variant to be named too. */
 function scanProgramCacheKey() {
-  return "optics-v2"
+  return "optics-v4"
 }
 
 /** Patch every standard material under `root`.

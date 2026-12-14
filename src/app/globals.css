@@ -1550,6 +1550,51 @@ html[data-keyboard="true"] .keyboard-rail {
 
 
 .site-menu-bars { display: grid; gap: 4px; width: 20px }
+
+/* --- the Christmas tree switch -------------------------------------------
+   No box: the tree itself is the button, drawn as tall as the menu button
+   and the time-of-day cube beside it. A shadow on the drawing, the same as
+   the hero type's, keeps it legible against a bright sky. */
+.festive-toggle {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.festive-toggle svg { filter: drop-shadow(0 1px 2px rgba(8, 20, 28, 0.55)) drop-shadow(0 2px 8px rgba(8, 20, 28, 0.3)) }
+.festive-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
+.festive-tier { transition: fill 400ms ease }
+.festive-tier-1 { fill: #3d7c57 }
+.festive-tier-2 { fill: #357150 }
+.festive-tier-3 { fill: #2d6547 }
+.festive-trunk { fill: #6b4a33 }
+.festive-garland { fill: none; stroke: rgba(255, 244, 222, 0.55); stroke-width: 0.6; stroke-linecap: round }
+.festive-bulb { fill: #5b6270; transition: fill 400ms ease }
+.festive-star { fill: #6d7280; transition: fill 400ms ease }
+
+/* Lit: each bulb in its own colour with a small glow, twinkling slowly and
+   out of step with its neighbours. */
+.festive-toggle[data-on="true"] .festive-bulb {
+  fill: var(--bulb);
+  filter: drop-shadow(0 0 1.4px var(--bulb));
+  animation: festive-twinkle 2.2s ease-in-out var(--delay) infinite;
+}
+.festive-toggle[data-on="true"] .festive-star { fill: #f2c14e; filter: drop-shadow(0 0 1.6px #f2c14e) }
+/* Off: the tree a shade darker, the bulbs and star unlit grey. */
+.festive-toggle[data-on="false"] .festive-tier { fill: #2a4a3a }
+.festive-toggle[data-on="false"] .festive-garland { stroke: rgba(255, 244, 222, 0.25) }
+
+@keyframes festive-twinkle {
+  0%, 100% { opacity: 1 }
+  50% { opacity: 0.45 }
+}
+@media (prefers-reduced-motion: reduce) {
+  .festive-toggle[data-on="true"] .festive-bulb { animation: none }
+}
 .site-menu-bars span { display: block; height: 2px; background: #1a2230 }
 
 /* --- the toast ----------------------------------------------------------- */

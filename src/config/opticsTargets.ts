@@ -83,6 +83,9 @@ export type OpticsTarget = {
   /** Extra world-space padding around the measured box, for silhouettes
    *  bigger than their geometry. */
   pad?: number
+  /** Its box goes while the thing has been shrunk away (by its node's own
+   *  scale), as the palms are in Christmas mode. */
+  duckable?: boolean
 }
 
 /** A cloud, from cloud.glb's own `Cloud_0` extents.
@@ -153,7 +156,7 @@ export const OPTICS_TARGETS: OpticsTarget[] = [
   // anything in it into a thicket. `palm-left` and `palm-right` are dropped;
   // their nodes are named and `PALM_BOX` fits all three, so restoring them is
   // two lines if the composition ever opens up.
-  { id: "palm-near", cls: "object", label: "Palm", node: "palm-near", box: PALM_BOX },
+  { id: "palm-near", cls: "object", label: "Palm", node: "palm-near", box: PALM_BOX, duckable: true },
 
   // --- the portals, each labelled: there are only three and they are far
   //     apart, so the labels cannot collide the way the beach props' do ---

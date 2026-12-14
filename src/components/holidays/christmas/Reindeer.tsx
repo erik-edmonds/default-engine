@@ -1,14 +1,16 @@
-import React, { useRef, useEffect } from 'react'
-import { useGLTF, useAnimations } from '@react-three/drei'
+import type { ThreeElements } from '@react-three/fiber'
+import type * as THREE from 'three'
+import { useRef, useEffect } from 'react'
+import { useAnimations } from '@react-three/drei'
+import { useGLTF } from '@/helpers/useGLTF'
 
-export function Reindeer(props) {
-  const group = useRef()
+export function Reindeer(props: ThreeElements['group']) {
+  const group = useRef<THREE.Group>(null)
   const { nodes, materials, animations } = useGLTF('/models/holidays/christmas/reindeer.glb')
-  animations[0].name = "Reindeer"
-  const { actions } = useAnimations(animations, group)
+  const { actions, names } = useAnimations(animations, group)
   useEffect(() => {
-    actions["Reindeer"]?.reset().play()
-  }, [])
+    actions[names[0]]?.reset().play()
+  }, [actions, names])
   return (
     <group ref={group} {...props} dispose={null}>
       <group name="Sketchfab_Scene">

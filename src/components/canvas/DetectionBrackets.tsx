@@ -96,7 +96,8 @@ type Slot = {
   trigger: number
   pop: number
   hit: boolean
-  /** Clouds only: skip while the survey has shrunk this one away. */
+  /** Skip while this one has been shrunk away: a cloud the survey ducked,
+   *  a palm stepping aside for the Christmas tree. */
   duckable: boolean
 }
 
@@ -501,7 +502,7 @@ function resolve(scene: THREE.Scene, out: Slot[], boxes: OrientedBox[]) {
         const node = scene.getObjectByName(name)
         if (node) nodes.push(node)
       }
-      take(spec, si, nodes, false)
+      take(spec, si, nodes, spec.duckable ?? false)
     }
   }
 }

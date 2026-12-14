@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import { AppState } from '@/helpers/Interfaces';
 import { timeOfDay } from '@/helpers/timeOfDay';
 import { atom } from 'jotai'
+import { atomWithStorage } from 'jotai/utils'
 
 const AppStateContext = createContext<AppState | undefined>(undefined);
 
@@ -160,3 +161,11 @@ export const musicEnabled = atom(false)
 // rainRequest: clicking again while the callout is already up has to restart
 // its timer, and re-setting a true boolean is a no-op React bails out of.
 export const soundOffNudge = atom(0)
+// CHRISTMAS MODE, switched by the tree beside the time-of-day cube. Off until
+// this visitor turns it on, and remembered on their device either way. The key
+// is new with the off default: browsers that had stored the old "festive"
+// value start off like everyone else.
+// The scene never reads this directly to draw: it eases festiveRun.amount
+// (helpers/festive.ts) toward it, so the snow, the hat and the tree all fade
+// together rather than popping.
+export const festiveOn = atomWithStorage("christmas", false)
