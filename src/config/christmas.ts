@@ -77,6 +77,44 @@ export const SWAP = {
   burstSpan: 0.42,
   tree: [0.52, 0.94] as [number, number],
   dress: [0.62, 1] as [number, number],
+  /** Santa's team appears out of a sparkle burst in the sky, Rudolph first
+   *  and the sleigh last, and goes back into one. */
+  team: [0.6, 0.98] as [number, number],
+}
+
+/** Santa's sleigh team (models from scripts/blender/santa_team.py), flying a
+ *  wide loop round the island while the mode is on.
+ *
+ *  The loop is an ellipse about a point behind the island, low at the front
+ *  where it passes nearest the camera (so it stays under the top of the
+ *  frame) and high at the back (so it shows above the island there). Going
+ *  round from the front it heads +x, so the near pass crosses the screen
+ *  left to right. The team follows the curve like a train: each animal at
+ *  its own distance along it, facing along it, leaning into the turn. */
+export const SLEIGH_FLIGHT = {
+  center: { x: 0, z: -3.5 },
+  radius: { x: 9.5, z: 6.5 },
+  altitude: { front: 2.6, back: 5.8 },
+  /** World units a second along the loop: about half a minute a lap. */
+  speed: 1.8,
+  /** Model units to world. The reindeer model stands 3.9 tall, antlers
+   *  included, so they fly at about 0.86. */
+  scale: 0.22,
+  /** Model units ahead of the sleigh's centre: the four pairs, then Rudolph
+   *  alone. Evened out from the source scene's layout (5.2, 8.2, 11.2, 13.7,
+   *  16.9) to leave a little air between rows in flight. */
+  rows: [5.2, 8.5, 11.8, 15.1],
+  rudolph: 18.4,
+  /** How far each animal of a pair is from the centre line, model units. */
+  pairSpread: 1.45,
+  /** Height of the bodies above the hooves, model units: what rides on the
+   *  curve, so the team's middle follows it, not its feet. */
+  body: 1.5,
+  /** Lean into the turns: up is tipped toward the turn's centre by this times
+   *  the curvature. About 20 degrees at the ends of the loop. */
+  bank: 3,
+  /** Rein thickness and sag, world units and a share of each span's length. */
+  rein: { radius: 0.012, sag: 0.05 },
 }
 
 /** The far end of the gift pile, in the model's own units, and where that

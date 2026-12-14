@@ -74,23 +74,35 @@ const vertexShader = /* glsl */ `
   }
 `
 
+/** One gold sparkle, shared with the sleigh's trail so the two read as the
+ *  same magic: a hot core with four thin rays (`c` is gl_PointCoord - 0.5),
+ *  warm gold or white by seed, bright enough for the bloom to halo it. */
+export const SPARKLE_GLSL = /* glsl */ `
+  float sparkleStar(vec2 c) {
+    float core = exp(-dot(c, c) * 90.0);
+    float rays = exp(-abs(c.x) * 38.0) * exp(-abs(c.y) * 7.0) + exp(-abs(c.y) * 38.0) * exp(-abs(c.x) * 7.0);
+    return core + rays * 0.55;
+  }
+  vec3 sparkleGold(float seed) {
+    return mix(vec3(1.0, 0.78, 0.38), vec3(1.0, 0.95, 0.85), step(0.6, seed)) * 2.4;
+  }
+`
+
 const fragmentShader = /* glsl */ `
   uniform float uOpacity;
   varying float vAlpha;
   varying float vKind;
   varying float vSeed;
+  ${SPARKLE_GLSL}
   void main() {
     vec2 c = gl_PointCoord - 0.5;
     float d2 = dot(c, c);
-    // A sparkle: a hot core with four thin rays. A puff: a soft round cloud.
-    float core = exp(-d2 * 90.0);
-    float rays = exp(-abs(c.x) * 38.0) * exp(-abs(c.y) * 7.0) + exp(-abs(c.y) * 38.0) * exp(-abs(c.x) * 7.0);
-    float star = core + rays * 0.55;
+    // A sparkle, or a puff: a soft round cloud of snow.
+    float star = sparkleStar(c);
     float puff = exp(-d2 * 14.0) * 0.32;
     float shape = mix(star, puff, vKind);
-    // Warm gold and white sparkles, bright enough for the bloom to halo them;
-    // the snow puffs stay well under it.
-    vec3 gold = mix(vec3(1.0, 0.78, 0.38), vec3(1.0, 0.95, 0.85), step(0.6, vSeed)) * 2.4;
+    // The snow puffs stay well under the bloom.
+    vec3 gold = sparkleGold(vSeed);
     vec3 snow = vec3(0.92, 0.95, 1.0);
     vec3 color = mix(gold, snow, vKind);
     float a = shape * vAlpha * uOpacity;
