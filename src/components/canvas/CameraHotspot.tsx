@@ -34,7 +34,7 @@ const ENTRANCE_DURATION = 0.2
 const labelFont = import("@pmndrs/assets/fonts/inter_medium.woff")
 
 const LABEL_SIZE = 0.19
-/** Below the ring, clear of its 0.44 outer radius. */
+/** Below the ring, clear of its 0.45 outer radius. */
 const LABEL_OFFSET_Y = -0.78
 /** White type sits at about 1.07:1 on this scene's near-white horizon, so the
  *  label carries its own dark contour -- the 3D equivalent of the scrim behind
@@ -394,7 +394,11 @@ export function CameraHotspot({
           <meshBasicMaterial color="#0b1b25" transparent opacity={0.22} toneMapped={false} depthWrite={false} depthTest={false} />
         </mesh>
         <mesh ref={ringMeshRef} raycast={() => null} renderOrder={999}>
-          <ringGeometry args={[0.43, 0.44, 40]} />
+          {/* 0.045 wide, from 0.01: at a hair's width the ring read as a faint
+              circle drawn on the scene rather than a marker. Still inside the
+              0.5 hit circle and the 0.52 backing disc; 64 segments so the
+              thicker edge stays round. */}
+          <ringGeometry args={[0.405, 0.45, 64]} />
           <meshBasicMaterial ref={ringMaterialRef} color="white" transparent opacity={0.85} toneMapped={false} side={THREE.DoubleSide} depthWrite={false} depthTest={false} />
         </mesh>
         <mesh raycast={() => null} renderOrder={999}>

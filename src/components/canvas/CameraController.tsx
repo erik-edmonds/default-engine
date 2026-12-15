@@ -93,7 +93,10 @@ export interface CameraControllerHandle {
     duration?: number,
     ease?: string | ((progress: number) => number),
   ) => Promise<void>
-  intro: (duration?: number) => Promise<void>
+  /** The arrival out of the loading screen. Ends at the establishing shot
+   *  unless given somewhere else to land -- coming back from a page that was
+   *  reached through a portal, it lands in front of that portal. */
+  intro: (duration?: number, end?: { position: THREE.Vector3; rotation: THREE.Euler }) => Promise<void>
   /** Drive the camera along the scroll journey. `u` is the target distance
    *  along the path, 0 at Home and 1 at Contact; the spring is what actually
    *  moves. Safe to call on every scroll event -- it only sets a target.
@@ -332,10 +335,10 @@ export const CameraController = forwardRef<CameraControllerHandle>((_props, ref)
     //
     // Deliberately does NOT call beginFlight(): cameraFlying gates hint
     // sequencing and Thunder, and an arrival is not a journey.
-    intro: (duration = INTRO_SECONDS) =>
+    intro: (duration = INTRO_SECONDS, land) =>
       new Promise<void>((resolve) => {
-        const end = ISLAND_CAMERA_POSITION
-        const endAim = new THREE.Quaternion().setFromEuler(ISLAND_CAMERA_ROTATION)
+        const end = land?.position ?? ISLAND_CAMERA_POSITION
+        const endAim = new THREE.Quaternion().setFromEuler(land?.rotation ?? ISLAND_CAMERA_ROTATION)
         const start = INTRO_START
         // Pitched down about the camera's own horizontal axis.
         const startAim = endAim.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -INTRO_PITCH))

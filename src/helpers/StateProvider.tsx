@@ -103,6 +103,20 @@ export const portalEnterRequest = atom<PortalEnterRequest>({ seq: 0, id: null })
 // one is.
 export const openPortalId = atom<string | null>(null)
 
+// The portal you were inside when you last left the island by a link, or null.
+//
+// A link inside a portal (a project card, say) navigates off the island with
+// the portal still open, and the scene unmounts there and then. This store
+// outlives it -- it is mounted in the root layout -- so when the home button
+// on that page brings you back, the island can arrive in front of the portal
+// you left rather than at the establishing shot: the same place the home
+// button takes you from inside a portal.
+//
+// Written by PortalRouteSync when a portal opens (the id) and when it closes
+// inside the scene (null). An unmount writes nothing, which is exactly what
+// leaves it set in the one case that matters. IslandExperience consumes it.
+export const portalLeftFrom = atom<string | null>(null)
+
 // True while CameraController is animating the camera (a hotspot flight, the
 // avatar zoom-in). Anything else that writes camera.rotation has to stand down
 // while this is set, or it fights the flight and wins.

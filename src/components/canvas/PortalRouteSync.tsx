@@ -5,7 +5,7 @@ import * as THREE from "three"
 import { useAtomValue, useSetAtom } from "jotai"
 import { useLocation, useRoute } from "wouter"
 
-import { openPortalId, portalEnterRequest, portalExitRequest } from "@/helpers/StateProvider"
+import { openPortalId, portalEnterRequest, portalExitRequest, portalLeftFrom } from "@/helpers/StateProvider"
 import type { CameraControllerHandle } from "@/components/canvas/CameraController"
 
 // Keeps the camera in step with the portals' own routing.
@@ -57,6 +57,7 @@ export function PortalRouteSync({
   const exit = useAtomValue(portalExitRequest)
   const enter = useAtomValue(portalEnterRequest)
   const setOpenPortalId = useSetAtom(openPortalId)
+  const setPortalLeftFrom = useSetAtom(portalLeftFrom)
 
   const enteredId = route?.id ?? null
 
@@ -96,12 +97,20 @@ export function PortalRouteSync({
     if (enteredId) {
       const portal = portals.find((p) => p.id === enteredId)
       if (!portal) return
+      setPortalLeftFrom(portal.id)
       onEnter?.(portal)
       const target = portal.position.clone().addScaledVector(portal.forward, -enterInset)
       cameraControllerRef.current?.flyTo(target, portal.rotation, 1.8)
       return
     }
 
+    // Closed inside the scene, so there is nothing to come back to. Only on a
+    // real close, and only one that stays on the island: a link out of the
+    // portal is a pushState too, wouter sees it before the island unmounts, and
+    // the route clears here on its way to /projects/... -- which is exactly the
+    // case the atom has to survive. The mount on "/" has no previous at all.
+    const path = window.location.pathname
+    if (previous && (path === "/" || path.startsWith("/item/"))) setPortalLeftFrom(null)
     if (suppressExitFlight.current) {
       suppressExitFlight.current = false
       return
@@ -118,8 +127,16 @@ export function PortalRouteSync({
   // Someone asked for a portal to open -- the keyboard rail, currently. Routed
   // through wouter exactly as a double-click is, so there is one way a portal
   // opens rather than two that can drift.
+  //
+  // ONLY REQUESTS MADE WHILE THIS IS MOUNTED. The atom outlives the island, so
+  // a request made on an earlier visit is still sitting in it when the island
+  // comes back from a project page. Acting on any non-zero seq replayed it: the
+  // fresh island pushed /item/:id on mount and arrived with the portal open
+  // and the camera at Home.
+  const handledEnter = useRef(enter.seq)
   useEffect(() => {
-    if (enter.seq === 0 || !enter.id) return
+    if (enter.seq === handledEnter.current || !enter.id) return
+    handledEnter.current = enter.seq
     setLocation(`/item/${enter.id}`)
   }, [enter, setLocation])
 

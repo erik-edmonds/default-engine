@@ -39,6 +39,12 @@ const START_Y = [0.2, 0.85] as const
 const FALL = [6, 14] as const
 /** How wide the streak is, in world units at DISTANCE: a few pixels. */
 const WIDTH = 1
+/** The head's radius. Half the width, so the round head is exactly as wide as
+ *  the streak; the quad runs this far past the head so the disc is never cut
+ *  by the quad's own edge. That edge is what made it square: the head was the
+ *  brightest part and sat flush against the end of the quad, lit across its
+ *  whole width, and the bloom turned that into a glowing block. */
+const HEAD = WIDTH / 2
 
 /** How many places to try for a star in open sky before waiting a moment
  *  and trying again. */
@@ -125,12 +131,16 @@ function gatherSolid(object: THREE.Object3D) {
   addBox(SCRATCH.setFromObject(object))
 }
 
-/** The streak: a quad from x = -1 (the end of the tail) to x = 0 (the head),
- *  bright at the head and thinning to nothing along the tail and at its
- *  edges. */
+/** The streak: a quad from x = -1 (the end of the tail) to x = 0, the head a
+ *  round glow one HEAD short of that end and the tail tapering to a point
+ *  behind it.
+ *
+ *  Shaped in world units rather than UVs: the quad is stretched to the tail's
+ *  length, so a circle drawn in UV space would be an ellipse dozens of times
+ *  longer than it is wide. `uLength` is that stretch. */
 function streakMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { uFade: { value: 0 } },
+    uniforms: { uFade: { value: 0 }, uLength: { value: 1 } },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() {
@@ -139,16 +149,30 @@ function streakMaterial() {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uFade;
+      uniform float uLength;
       varying vec2 vUv;
+      const float HEAD = ${HEAD.toFixed(3)};
+      const float HALF = ${(WIDTH / 2).toFixed(3)};
       void main() {
+        // World units: how far behind the head's centre, and how far off the
+        // streak's centre line.
+        float behind = (1.0 - vUv.x) * uLength - HEAD;
+        float off = abs(vUv.y - 0.5) * 2.0 * HALF;
+        float tail = max(uLength - HEAD, 0.001);
         // 1 at the head, 0 at the far end of the tail.
-        float along = vUv.x;
-        float across = abs(vUv.y - 0.5) * 2.0;
-        // The tail thins as it goes, so the streak tapers to a point.
-        float edge = 1.0 - smoothstep(along * 0.9, along * 0.9 + 0.1, across);
-        float body = pow(along, 2.2);
-        float head = smoothstep(0.9, 1.0, along) * (1.0 - smoothstep(0.0, 0.6, across));
-        float glow = (body * 0.9 + head * 2.4) * edge * uFade;
+        float along = clamp(1.0 - behind / tail, 0.0, 1.0);
+
+        // The head: a disc, soft all the way round.
+        float head = 1.0 - smoothstep(0.0, HEAD, length(vec2(behind, off)));
+
+        // The tail: narrower than the head where it leaves it, so the head
+        // reads as a ball and not as the rounded end of a rod, then narrowing
+        // to a point, its edges soft all the way. Nothing in front of the head.
+        float halfWidth = HALF * 0.55 * along;
+        float edge = (1.0 - smoothstep(0.0, halfWidth, off)) * step(0.0, behind);
+        float body = pow(along, 2.2) * edge;
+
+        float glow = (body * 0.9 + head * head * 2.4) * uFade;
         gl_FragColor = vec4(vec3(1.0, 0.97, 0.9) * glow * 2.6, min(glow, 1.0));
       }`,
     transparent: true,
@@ -244,9 +268,11 @@ export function ShootingStar({ startY = START_Y, gap = GAP }: { startY?: readonl
     // slid backwards past where the star began.
     const fade = Math.min(1, r.age / 0.1) * (1 - THREE.MathUtils.smoothstep(t, 0.7, 1))
     const tail = Math.min(r.tail, r.travel * t) * (1 - 0.85 * THREE.MathUtils.smoothstep(t, 0.7, 1)) + 0.5
-    node.position.copy(FROM).addScaledVector(HEADING, r.travel * t)
-    node.scale.set(tail, WIDTH, 1)
+    // The quad's end is one HEAD past the head, so the disc sits whole on it.
+    node.position.copy(FROM).addScaledVector(HEADING, r.travel * t + HEAD)
+    node.scale.set(tail + HEAD, WIDTH, 1)
     node.material.uniforms.uFade.value = fade
+    node.material.uniforms.uLength.value = tail + HEAD
     node.visible = true
   })
 

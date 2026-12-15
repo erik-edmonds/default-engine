@@ -301,12 +301,21 @@ function Room({ run, mesh, pane, rootScene, events, resting }: RoomProps) {
   const painted = useRef({ resting: false, width: 0, height: 0, colour: new THREE.Color() })
   const [priority, setPriority] = useState(0)
 
+  // The page is told the portal has the screen from here rather than from the
+  // frame below, so that the room going away takes the claim with it. Set from
+  // the frame, nothing ever cleared it when a link inside a portal navigated
+  // off the island: the room unmounted mid-claim, the jotai store outlived it
+  // (it lives in the root layout), and the island that came back mounted with
+  // its composer stood down and no portal left to draw -- a black screen.
+  useEffect(() => {
+    if (!priority) return
+    setFills(true)
+    return () => setFills(false)
+  }, [priority, setFills])
+
   useFrame((state) => {
     const wanted = run.blend > 0 ? 1 : 0
-    if (wanted !== priority) {
-      setPriority(wanted)
-      setFills(wanted === 1)
-    }
+    if (wanted !== priority) setPriority(wanted)
 
     const frame = mesh.current
     if (!frame) return

@@ -30,7 +30,7 @@ import { PROJECT_CATEGORIES, categoryRoutes } from "@/config/projects";
 import { PortalInterior } from "@/components/canvas/PortalInteriors";
 import { PortalDestination } from "@/components/layout/PortalDestination";
 import { ProjectSheet } from "@/components/layout/ProjectSheet";
-import { openPortalId } from "@/helpers/StateProvider";
+import { openPortalId, portalLeftFrom } from "@/helpers/StateProvider";
 import { SceneBoundary } from "@/components/layout/SceneBoundary";
 import { SceneFallback } from "@/components/layout/SceneFallback";
 import { useContextLoss } from "@/helpers/useContextLoss";
@@ -547,6 +547,13 @@ export default function IslandExperience() {
   const setSfxEnabled = useSetAtom(sfxEnabled);
   const playSfx = useSfx();
   const cameraControllerRef = useRef<CameraControllerHandle>(null);
+  /** The portal a link took you out of, if that is how you left the island
+   *  last -- see portalLeftFrom. Read at Enter, and spent there. */
+  const [leftFrom, setLeftFrom] = useAtom(portalLeftFrom);
+  // Set when we move the scroll ourselves, so our own listener doesn't read
+  // the resulting event as the visitor scrolling. Declared up here, ahead of
+  // its main users below, because handleEnter needs it too.
+  const suppressScrollUntil = useRef(0);
   const handleEnter = useCallback(async () => {
     if (startingRef.current) return;
     startingRef.current = true;
@@ -568,14 +575,37 @@ export default function IslandExperience() {
     // coming down rather than a still frame that then starts moving.
     await loadingScreenRef.current?.dive();
     setDiveCovered(true);
-    const settled = cameraControllerRef.current?.intro();
+    // BACK FROM A PAGE A PORTAL LED TO: land in front of that portal, where
+    // the home button inside it would have put you, rather than at the
+    // establishing shot. Not on /item/:id, which opens a portal of its own.
+    const returning = window.location.pathname.startsWith("/item/")
+      ? undefined
+      : HOTSPOT_PORTALS.find((p) => p.id === leftFrom);
+    const stop = returning ? asJourneyStop(returning.hotspotId) : null;
+    setLeftFrom(null);
+    // Under the veil, so the rings, the rail and the next trip all start from
+    // the stop the camera is heading for.
+    if (stop) beginHotspotTransition(stop);
+    const settled = cameraControllerRef.current?.intro(undefined, stop ? HOTSPOT_VIEWPOINTS[stop] : undefined);
     // `started` (which wakes the hotspots/UI back up) only flips once the
     // veil has cleared.
     await loadingScreenRef.current?.reveal();
     setStarted(true);
     await settled;
+    if (stop) {
+      arriveAt(stop);
+      // As travel() does on touch: the scroll is the itinerary there, and left
+      // at 0 the first swipe would spring the camera across from Home.
+      if (isCoarsePointer) {
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        suppressScrollUntil.current = performance.now() + 250;
+        window.scrollTo(0, scrollForStop(stop) * max);
+        const u = JOURNEY_STOPS.find((s) => s.id === stop)?.u ?? 0;
+        cameraControllerRef.current?.setJourney(u, u);
+      }
+    }
     setArrived(true);
-  }, [playSfx, setSfxEnabled]);
+  }, [playSfx, setSfxEnabled, leftFrom, setLeftFrom, beginHotspotTransition, arriveAt, isCoarsePointer]);
 
   // The staggered reveal. gsap rather than a setTimeout chain so it matches
   // the loading screen's idiom and cleans itself up on unmount; tweenDuration collapses
@@ -743,9 +773,7 @@ export default function IslandExperience() {
   // real scroll, so preventDefault-ing the gesture to read it would silently
   // undo the fix the spacer exists for and cost the scene 60-100px of height.
   // Here the navigation and the toolbar collapse are the same gesture.
-  // Set when we move the scroll ourselves, so our own listener doesn't read
-  // the resulting event as the visitor scrolling.
-  const suppressScrollUntil = useRef(0);
+  // suppressScrollUntil is declared above handleEnter, which uses it too.
   // Whether to draw the journey path overlay. Read through
   // useSyncExternalStore rather than as state corrected in an effect: this
   // page is statically prerendered, so the server has to say `false` while the
@@ -1114,7 +1142,10 @@ export default function IslandExperience() {
   // recreated the handler. That was harmless only while handleGoHome opened
   // with a guard that happened to early-return off the island -- it no longer
   // does, because off the island is now exactly when it has work to do.
-  const lastGoHomeHandled = useRef(0);
+  // Seeded with the count as it stands when the island mounts, not 0: the atom
+  // outlives the island, so a press from an earlier visit would otherwise be
+  // replayed on every return, under the loading screen.
+  const lastGoHomeHandled = useRef(goHomeRequestValue);
   useEffect(() => {
     if (goHomeRequestValue > 0 && goHomeRequestValue !== lastGoHomeHandled.current) {
       lastGoHomeHandled.current = goHomeRequestValue;
